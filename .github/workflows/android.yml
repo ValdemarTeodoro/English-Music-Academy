@@ -1,0 +1,52 @@
+
+name: Build English Music Academy APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Obter projecto
+        uses: actions/checkout@v4
+
+      - name: Preparar Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Preparar Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Extrair e compilar aplicação
+        run: |
+          ZIP_FILE=$(find . -maxdepth 1 -type f -iname '*.zip' | head -n 1)
+          if [ -z "$ZIP_FILE" ]; then
+            echo "Não foi encontrado o ficheiro ZIP."
+            exit 1
+          fi
+          mkdir app
+          unzip -q "$ZIP_FILE" -d app
+          PUBSPEC=$(find app -name pubspec.yaml -print -quit)
+          if [ -z "$PUBSPEC" ]; then
+            echo "Não foi encontrado um projecto Flutter no ZIP."
+            exit 1
+          fi
+          APP_DIR=$(dirname "$PUBSPEC")
+          cd "$APP_DIR"
+          flutter pub get
+          flutter build apk --release
+
+      - name: Guardar APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: English-Music-Academy-APK
+          path: app/**/build/app/outputs/flutter-apk/app-release.apk
