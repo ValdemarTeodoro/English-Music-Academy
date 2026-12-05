@@ -26,27 +26,41 @@ jobs:
         with:
           channel: stable
 
-      - name: Extrair e compilar aplicação
+      - name: Extrair e preparar aplicação
         run: |
           ZIP_FILE=$(find . -maxdepth 1 -type f -iname '*.zip' | head -n 1)
+
           if [ -z "$ZIP_FILE" ]; then
-            echo "Não foi encontrado o ficheiro ZIP."
+            echo "ZIP não encontrado"
             exit 1
           fi
-          mkdir app
+
+          mkdir -p app
           unzip -q "$ZIP_FILE" -d app
+
           PUBSPEC=$(find app -name pubspec.yaml -print -quit)
+
           if [ -z "$PUBSPEC" ]; then
-            echo "Não foi encontrado um projecto Flutter no ZIP."
+            echo "Projecto Flutter não encontrado"
             exit 1
           fi
+
           APP_DIR=$(dirname "$PUBSPEC")
           cd "$APP_DIR"
+
+          if [ ! -f android/app/build.gradle ] && [ ! -f android/app/build.gradle.kts ]; then
+            rm -rf android
+            flutter create --platforms=android --org com.englishmusicacademy .
+          fi
+
           flutter pub get
           flutter build apk --release
+
+          mkdir -p "$GITHUB_WORKSPACE/artifacts"
+          cp build/app/outputs/flutter-apk/app-release.apk "$GITHUB_WORKSPACE/artifacts/English-Music-Academy.apk"
 
       - name: Guardar APK
         uses: actions/upload-artifact@v4
         with:
           name: English-Music-Academy-APK
-          path: app/**/build/app/outputs/flutter-apk/app-release.apk
+          path: artifacts/English-Music-Academy.apk
