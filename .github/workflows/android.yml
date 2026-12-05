@@ -1,4 +1,5 @@
 
+
 name: Build English Music Academy APK
 
 on:
@@ -27,7 +28,10 @@ jobs:
           channel: stable
 
       - name: Extrair e preparar aplicação
+        shell: bash
         run: |
+          set -e
+
           ZIP_FILE=$(find . -maxdepth 1 -type f -iname '*.zip' | head -n 1)
 
           if [ -z "$ZIP_FILE" ]; then
@@ -53,14 +57,59 @@ jobs:
             flutter create --platforms=android --org com.englishmusicacademy .
           fi
 
+          echo "A configurar permissões Android..."
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          content = manifest.read_text(encoding="utf-8")
+
+          permissions = [
+              "RECORD_AUDIO",
+              "INTERNET",
+              "BLUETOOTH",
+              "BLUETOOTH_ADMIN",
+              "BLUETOOTH_CONNECT",
+          ]
+
+          for permission in permissions:
+              tag = f'<uses-permission android:name="android.permission.{permission}"/>'
+              if f'android.permission.{permission}"' not in content:
+                  content = content.replace(
+                      "</manifest>",
+                      f"    {tag}\n</manifest>"
+                  )
+
+          if "android.speech.RecognitionService" not in content:
+              queries = """    <queries>
+                  <intent>
+                      <action android:name="android.speech.RecognitionService"/>
+                  </intent>
+              </queries>
+          """
+              content = content.replace(
+                  "<application",
+                  queries + "\n    <application",
+                  1
+              )
+
+          manifest.write_text(content, encoding="utf-8")
+          print("Permissões configuradas com sucesso.")
+          PY
+
+          flutter clean
           flutter pub get
           flutter build apk --release
 
           mkdir -p "$GITHUB_WORKSPACE/artifacts"
-          cp build/app/outputs/flutter-apk/app-release.apk "$GITHUB_WORKSPACE/artifacts/English-Music-Academy.apk"
+
+          cp build/app/outputs/flutter-apk/app-release.apk \
+            "$GITHUB_WORKSPACE/artifacts/English-Music-Academy.apk"
 
       - name: Guardar APK
         uses: actions/upload-artifact@v4
         with:
           name: English-Music-Academy-APK
           path: artifacts/English-Music-Academy.apk
+          if-no-files-found: error
