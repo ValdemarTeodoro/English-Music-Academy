@@ -26,7 +26,7 @@ jobs:
         run: |
           set -e
           mkdir -p app
-          unzip -q -o English_Music_Academy_v0.2_Dialogo.zip -d app
+          unzip -q -o English_Music_Academy_Atualizado.zip -d app
 
           PROJECT_DIR="$(dirname "$(find app -name pubspec.yaml -print -quit)")"
 
