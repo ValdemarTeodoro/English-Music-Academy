@@ -1,166 +1,81 @@
-
-
-name: Android APK
+name: Gerar APK Android
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - main
-      - master
-  workflow_dispatch:
-
-permissions:
-  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Obter código
+      - name: Obter repositorio
         uses: actions/checkout@v4
 
-      - name: Configurar Java
+      - name: Instalar Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Configurar Flutter
+      - name: Instalar Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: stable
-          cache: true
 
-      - name: Verificar ZIP
+      - name: Preparar projeto
+        shell: bash
         run: |
           set -e
 
-          ZIP_FILE="English_Music_Academy_Atualizado.zip"
+          ZIP_FILE="$(find . -maxdepth 2 -name 'English_Music_Academy_Atualizado.zip' -print -quit)"
 
-          if [ ! -f "$ZIP_FILE" ]; then
+          if [ -z "$ZIP_FILE" ]; then
             echo "ERRO: ZIP não encontrado."
-            find . -maxdepth 3 -type f
             exit 1
           fi
 
-          echo "ZIP encontrado."
-          ls -lh "$ZIP_FILE"
+          mkdir -p staging
+          unzip -q "$ZIP_FILE" -d staging
 
-      - name: Extrair projeto
-        run: |
-          set -e
+          PROJECT_DIR="$(find staging -name pubspec.yaml -printf '%h\n' | head -n 1)"
 
-          mkdir -p app
-          unzip -q -o English_Music_Academy_Atualizado.zip -d app
-
-      - name: Localizar projeto Flutter
-        run: |
-          set -e
-
-          PUBSPEC=$(find app -name pubspec.yaml -print -quit)
-
-          if [ -z "$PUBSPEC" ]; then
-            echo "ERRO: pubspec.yaml não encontrado."
+          if [ -z "$PROJECT_DIR" ]; then
+            echo "ERRO: pubspec.yaml não encontrado dentro do ZIP."
             exit 1
           fi
 
-          PROJECT_DIR=$(dirname "$PUBSPEC")
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          BUILD_DIR="$GITHUB_WORKSPACE/build_project"
 
-          echo "Projeto encontrado: $PROJECT_DIR"
+          flutter create \
+            --platforms=android \
+            --org com.example \
+            --project-name english_music_academy \
+            "$BUILD_DIR"
 
-      - name: Verificar ficheiros Flutter
-        working-directory: ${{ env.PROJECT_DIR }}
+          rsync -a \
+            --exclude='/android/' \
+            --exclude='/build/' \
+            --exclude='/.dart_tool/' \
+            "$PROJECT_DIR/" "$BUILD_DIR/"
+
+          echo "BUILD_DIR=$BUILD_DIR" >> "$GITHUB_ENV"
+
+      - name: Instalar dependencias
         run: |
-          set -e
-
-          test -f pubspec.yaml
-          test -f lib/main.dart
-
-          echo "Ficheiros principais encontrados."
-
-      - name: Recriar estrutura Android
-        working-directory: ${{ env.PROJECT_DIR }}
-        run: |
-          set -e
-
-          echo "A remover estrutura Android anterior..."
-          rm -rf android
-
-          echo "A criar estrutura Android..."
-          flutter create --platforms=android --org com.example .
-
-          echo "A verificar ficheiros Gradle..."
-          find android -maxdepth 4 -type f | sort
-
-          if [ ! -f android/app/build.gradle ] && [ ! -f android/app/build.gradle.kts ]; then
-            echo "ERRO: Não foi criado nenhum ficheiro Gradle."
-            exit 1
-          fi
-
-          if [ ! -f android/app/src/main/AndroidManifest.xml ]; then
-            echo "ERRO: AndroidManifest.xml não encontrado."
-            exit 1
-          fi
-
-          echo "Estrutura Android confirmada."
-
-      - name: Configurar permissões Android
-        working-directory: ${{ env.PROJECT_DIR }}
-        run: |
-          set -e
-
-          python3 - <<'PY'
-          from pathlib import Path
-
-          manifest = Path("android/app/src/main/AndroidManifest.xml")
-          content = manifest.read_text()
-
-          permissions = [
-              "android.permission.INTERNET",
-              "android.permission.RECORD_AUDIO",
-          ]
-
-          for permission in permissions:
-              if permission not in content:
-                  line = f'    <uses-permission android:name="{permission}" />\n'
-                  content = content.replace(
-                      "<application",
-                      line + "\n    <application",
-                      1
-                  )
-
-          manifest.write_text(content)
-          print("Permissões Android configuradas.")
-          PY
-
-      - name: Instalar dependências
-        working-directory: ${{ env.PROJECT_DIR }}
-        run: |
+          cd "$BUILD_DIR"
           flutter pub get
 
-      - name: Analisar código
-        working-directory: ${{ env.PROJECT_DIR }}
-        continue-on-error: true
+      - name: Gerar APK
         run: |
-          flutter analyze --no-pub lib
-
-      - name: Limpar projeto
-        working-directory: ${{ env.PROJECT_DIR }}
-        run: |
-          flutter clean
-          flutter pub get
-
-      - name: Compilar APK
-        working-directory: ${{ env.PROJECT_DIR }}
-        run: |
+          cd "$BUILD_DIR"
           flutter build apk --release
 
       - name: Guardar APK
         uses: actions/upload-artifact@v4
         with:
           name: English-Music-Academy-APK
-          path: ${{ env.PROJECT_DIR }}/build/app/outputs/flutter-apk/app-release.apk
+          path: build_project/build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
-          retention-days: 14
