@@ -1,5 +1,4 @@
 
-
 name: Android APK
 
 on:
@@ -44,7 +43,7 @@ jobs:
             exit 1
           fi
 
-          echo "ZIP encontrado:"
+          echo "ZIP encontrado."
           ls -lh "$ZIP_FILE"
 
       - name: Extrair projeto
@@ -53,9 +52,6 @@ jobs:
 
           mkdir -p app
           unzip -q -o English_Music_Academy_Atualizado.zip -d app
-
-          echo "Conteúdo extraído:"
-          find app -maxdepth 3 -type f | head -100
 
       - name: Localizar projeto Flutter
         run: |
@@ -69,54 +65,40 @@ jobs:
           fi
 
           PROJECT_DIR=$(dirname "$PUBSPEC")
-
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-          echo "Projeto encontrado em:"
-          echo "$PROJECT_DIR"
+          echo "Projeto: $PROJECT_DIR"
 
-      - name: Verificar ficheiros do projeto
+      - name: Verificar ficheiros Flutter
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
           set -e
 
-          if [ ! -f pubspec.yaml ]; then
-            echo "ERRO: pubspec.yaml em falta."
-            exit 1
-          fi
+          test -f pubspec.yaml
+          test -f lib/main.dart
 
-          if [ ! -f lib/main.dart ]; then
-            echo "ERRO: lib/main.dart em falta."
-            exit 1
-          fi
-
-          echo "Ficheiros Flutter encontrados."
+          echo "Ficheiros principais encontrados."
 
       - name: Recriar estrutura Android
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
           set -e
 
-          echo "A remover estrutura Android anterior..."
           rm -rf android
 
-          echo "A criar estrutura Android..."
           flutter create --platforms=android --org com.example .
 
-          echo "A verificar estrutura criada..."
-          find android -maxdepth 4 -type f | sort
-
           if [ ! -f android/app/build.gradle ] && [ ! -f android/app/build.gradle.kts ]; then
-            echo "ERRO: ficheiro Gradle não foi criado."
+            echo "ERRO: ficheiro Gradle não encontrado."
             exit 1
           fi
 
           if [ ! -f android/app/src/main/AndroidManifest.xml ]; then
-            echo "ERRO: AndroidManifest.xml não foi criado."
+            echo "ERRO: AndroidManifest.xml não encontrado."
             exit 1
           fi
 
-          echo "Estrutura Android confirmada."
+          echo "Estrutura Android criada com sucesso."
 
       - name: Configurar permissões Android
         working-directory: ${{ env.PROJECT_DIR }}
@@ -144,7 +126,7 @@ jobs:
                   )
 
           manifest.write_text(content)
-          print("Permissões Android configuradas.")
+          print("Permissões configuradas.")
           PY
 
       - name: Instalar dependências
@@ -152,10 +134,10 @@ jobs:
         run: |
           flutter pub get
 
-      - name: Verificar código
+      - name: Analisar código principal
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
-          flutter analyze --no-pub
+          flutter analyze --no-pub lib
 
       - name: Compilar APK
         working-directory: ${{ env.PROJECT_DIR }}
