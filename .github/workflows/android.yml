@@ -1,115 +1,84 @@
 
-
-name: Build English Music Academy APK
+name: Android APK
 
 on:
-  workflow_dispatch:
   push:
     branches:
       - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Obter projecto
+      - name: Obter código
         uses: actions/checkout@v4
 
-      - name: Preparar Java
+      - name: Configurar Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Preparar Flutter
+      - name: Configurar Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: stable
+          cache: true
 
-      - name: Extrair e preparar aplicação
-        shell: bash
+      - name: Extrair projeto
         run: |
           set -e
+          ZIP_FILE="English_Music_Academy_Atualizado.zip"
 
-          ZIP_FILE=$(find . -maxdepth 1 -type f -iname '*.zip' | head -n 1)
-
-          if [ -z "$ZIP_FILE" ]; then
-            echo "ZIP não encontrado"
+          if [ ! -f "$ZIP_FILE" ]; then
+            echo "ZIP não encontrado: $ZIP_FILE"
+            find . -name "*.zip"
             exit 1
           fi
 
           mkdir -p app
-          unzip -q "$ZIP_FILE" -d app
+          unzip -q -o "$ZIP_FILE" -d app
 
+      - name: Localizar projeto Flutter
+        run: |
+          set -e
           PUBSPEC=$(find app -name pubspec.yaml -print -quit)
 
           if [ -z "$PUBSPEC" ]; then
-            echo "Projecto Flutter não encontrado"
+            echo "pubspec.yaml não encontrado"
             exit 1
           fi
 
-          APP_DIR=$(dirname "$PUBSPEC")
-          cd "$APP_DIR"
+          PROJECT_DIR=$(dirname "$PUBSPEC")
+          echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
+
+      - name: Preparar Android
+        run: |
+          set -e
 
           if [ ! -f android/app/build.gradle ] && [ ! -f android/app/build.gradle.kts ]; then
-            rm -rf android
-            flutter create --platforms=android --org com.englishmusicacademy .
+            flutter create --platforms=android .
           fi
+        working-directory: ${{ env.PROJECT_DIR }}
 
-          echo "A configurar permissões Android..."
+      - name: Instalar dependências
+        run: flutter pub get
+        working-directory: ${{ env.PROJECT_DIR }}
 
-          python3 - <<'PY'
-          from pathlib import Path
-
-          manifest = Path("android/app/src/main/AndroidManifest.xml")
-          content = manifest.read_text(encoding="utf-8")
-
-          permissions = [
-              "RECORD_AUDIO",
-              "INTERNET",
-              "BLUETOOTH",
-              "BLUETOOTH_ADMIN",
-              "BLUETOOTH_CONNECT",
-          ]
-
-          for permission in permissions:
-              tag = f'<uses-permission android:name="android.permission.{permission}"/>'
-              if f'android.permission.{permission}"' not in content:
-                  content = content.replace(
-                      "</manifest>",
-                      f"    {tag}\n</manifest>"
-                  )
-
-          if "android.speech.RecognitionService" not in content:
-              queries = """    <queries>
-                  <intent>
-                      <action android:name="android.speech.RecognitionService"/>
-                  </intent>
-              </queries>
-          """
-              content = content.replace(
-                  "<application",
-                  queries + "\n    <application",
-                  1
-              )
-
-          manifest.write_text(content, encoding="utf-8")
-          print("Permissões configuradas com sucesso.")
-          PY
-
-          flutter clean
-          flutter pub get
-          flutter build apk --release
-
-          mkdir -p "$GITHUB_WORKSPACE/artifacts"
-
-          cp build/app/outputs/flutter-apk/app-release.apk \
-            "$GITHUB_WORKSPACE/artifacts/English-Music-Academy.apk"
+      - name: Compilar APK
+        run: flutter build apk --release
+        working-directory: ${{ env.PROJECT_DIR }}
 
       - name: Guardar APK
         uses: actions/upload-artifact@v4
         with:
           name: English-Music-Academy-APK
-          path: artifacts/English-Music-Academy.apk
+          path: ${{ env.PROJECT_DIR }}/build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
+          retention-days: 14
