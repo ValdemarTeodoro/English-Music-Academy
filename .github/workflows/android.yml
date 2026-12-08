@@ -1,3 +1,4 @@
+
 name: Gerar APK Android
 
 on:
@@ -43,7 +44,7 @@ jobs:
           PROJECT_DIR="$(find staging -name pubspec.yaml -printf '%h\n' | head -n 1)"
 
           if [ -z "$PROJECT_DIR" ]; then
-            echo "ERRO: pubspec.yaml não encontrado dentro do ZIP."
+            echo "ERRO: pubspec.yaml não encontrado."
             exit 1
           fi
 
@@ -62,6 +63,49 @@ jobs:
             "$PROJECT_DIR/" "$BUILD_DIR/"
 
           echo "BUILD_DIR=$BUILD_DIR" >> "$GITHUB_ENV"
+
+      - name: Ativar permissoes de voz
+        shell: bash
+        run: |
+          set -e
+
+          MANIFEST="$BUILD_DIR/android/app/src/main/AndroidManifest.xml"
+
+          if [ ! -f "$MANIFEST" ]; then
+            echo "ERRO: AndroidManifest.xml não encontrado."
+            exit 1
+          fi
+
+          python3 - "$MANIFEST" <<'PY'
+          import sys
+
+          path = sys.argv[1]
+
+          with open(path, "r", encoding="utf-8") as file:
+              content = file.read()
+
+          permissions = """
+              <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+              <uses-permission android:name="android.permission.INTERNET"/>
+              <queries>
+                  <intent>
+                      <action android:name="android.speech.RecognitionService"/>
+                  </intent>
+              </queries>
+          """
+
+          if "android.permission.RECORD_AUDIO" not in content:
+              content = content.replace(
+                  "<application",
+                  permissions + "\n    <application",
+                  1
+              )
+
+          with open(path, "w", encoding="utf-8") as file:
+              file.write(content)
+
+          print("Permissões de voz configuradas.")
+          PY
 
       - name: Instalar dependencias
         run: |
