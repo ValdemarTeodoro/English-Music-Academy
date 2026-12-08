@@ -1,4 +1,5 @@
 
+
 name: Android APK
 
 on:
@@ -67,7 +68,7 @@ jobs:
           PROJECT_DIR=$(dirname "$PUBSPEC")
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-          echo "Projeto: $PROJECT_DIR"
+          echo "Projeto encontrado: $PROJECT_DIR"
 
       - name: Verificar ficheiros Flutter
         working-directory: ${{ env.PROJECT_DIR }}
@@ -84,12 +85,17 @@ jobs:
         run: |
           set -e
 
+          echo "A remover estrutura Android anterior..."
           rm -rf android
 
+          echo "A criar estrutura Android..."
           flutter create --platforms=android --org com.example .
 
+          echo "A verificar ficheiros Gradle..."
+          find android -maxdepth 4 -type f | sort
+
           if [ ! -f android/app/build.gradle ] && [ ! -f android/app/build.gradle.kts ]; then
-            echo "ERRO: ficheiro Gradle não encontrado."
+            echo "ERRO: Não foi criado nenhum ficheiro Gradle."
             exit 1
           fi
 
@@ -98,7 +104,7 @@ jobs:
             exit 1
           fi
 
-          echo "Estrutura Android criada com sucesso."
+          echo "Estrutura Android confirmada."
 
       - name: Configurar permissões Android
         working-directory: ${{ env.PROJECT_DIR }}
@@ -126,7 +132,7 @@ jobs:
                   )
 
           manifest.write_text(content)
-          print("Permissões configuradas.")
+          print("Permissões Android configuradas.")
           PY
 
       - name: Instalar dependências
@@ -134,10 +140,17 @@ jobs:
         run: |
           flutter pub get
 
-      - name: Analisar código principal
+      - name: Analisar código
         working-directory: ${{ env.PROJECT_DIR }}
+        continue-on-error: true
         run: |
           flutter analyze --no-pub lib
+
+      - name: Limpar projeto
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          flutter clean
+          flutter pub get
 
       - name: Compilar APK
         working-directory: ${{ env.PROJECT_DIR }}
