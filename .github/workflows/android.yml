@@ -1,4 +1,5 @@
 
+
 name: Android APK
 
 on:
@@ -31,19 +32,30 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Extrair projeto
+      - name: Verificar ZIP
         run: |
           set -e
+
           ZIP_FILE="English_Music_Academy_Atualizado.zip"
 
           if [ ! -f "$ZIP_FILE" ]; then
             echo "ERRO: ZIP não encontrado."
-            find . -name "*.zip"
+            find . -maxdepth 3 -type f
             exit 1
           fi
 
+          echo "ZIP encontrado:"
+          ls -lh "$ZIP_FILE"
+
+      - name: Extrair projeto
+        run: |
+          set -e
+
           mkdir -p app
-          unzip -q -o "$ZIP_FILE" -d app
+          unzip -q -o English_Music_Academy_Atualizado.zip -d app
+
+          echo "Conteúdo extraído:"
+          find app -maxdepth 3 -type f | head -100
 
       - name: Localizar projeto Flutter
         run: |
@@ -57,21 +69,46 @@ jobs:
           fi
 
           PROJECT_DIR=$(dirname "$PUBSPEC")
+
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-          echo "Projeto encontrado em: $PROJECT_DIR"
+          echo "Projeto encontrado em:"
+          echo "$PROJECT_DIR"
 
-      - name: Preparar estrutura Android
+      - name: Verificar ficheiros do projeto
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
           set -e
 
+          if [ ! -f pubspec.yaml ]; then
+            echo "ERRO: pubspec.yaml em falta."
+            exit 1
+          fi
+
+          if [ ! -f lib/main.dart ]; then
+            echo "ERRO: lib/main.dart em falta."
+            exit 1
+          fi
+
+          echo "Ficheiros Flutter encontrados."
+
+      - name: Recriar estrutura Android
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          set -e
+
+          echo "A remover estrutura Android anterior..."
+          rm -rf android
+
+          echo "A criar estrutura Android..."
+          flutter create --platforms=android --org com.example .
+
+          echo "A verificar estrutura criada..."
+          find android -maxdepth 4 -type f | sort
+
           if [ ! -f android/app/build.gradle ] && [ ! -f android/app/build.gradle.kts ]; then
-            echo "Estrutura Android incompleta. A recriar..."
-
-            rm -rf android
-
-            flutter create --platforms=android --org com.example .
+            echo "ERRO: ficheiro Gradle não foi criado."
+            exit 1
           fi
 
           if [ ! -f android/app/src/main/AndroidManifest.xml ]; then
@@ -79,14 +116,13 @@ jobs:
             exit 1
           fi
 
-          if [ ! -f android/app/build.gradle ] && [ ! -f android/app/build.gradle.kts ]; then
-            echo "ERRO: build.gradle não foi criado."
-            exit 1
-          fi
+          echo "Estrutura Android confirmada."
 
       - name: Configurar permissões Android
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
+          set -e
+
           python3 - <<'PY'
           from pathlib import Path
 
@@ -101,9 +137,14 @@ jobs:
           for permission in permissions:
               if permission not in content:
                   line = f'    <uses-permission android:name="{permission}" />\n'
-                  content = content.replace("<application", line + "\n    <application", 1)
+                  content = content.replace(
+                      "<application",
+                      line + "\n    <application",
+                      1
+                  )
 
           manifest.write_text(content)
+          print("Permissões Android configuradas.")
           PY
 
       - name: Instalar dependências
