@@ -1,4 +1,5 @@
 
+
 name: Gerar APK Android
 
 on:
@@ -25,23 +26,31 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: stable
+          cache: true
 
       - name: Preparar projeto
         shell: bash
         run: |
           set -e
 
-          ZIP_FILE="$(find . -maxdepth 2 -name 'English_Music_Academy_Atualizado.zip' -print -quit)"
+          ZIP_FILE="$(find . -type f \
+            -name 'English_Music_Academy_Atualizado.zip' \
+            -not -path './.git/*' \
+            -print -quit)"
 
           if [ -z "$ZIP_FILE" ]; then
-            echo "ERRO: ZIP não encontrado."
+            echo "ERRO: ZIP não encontrado no repositorio."
             exit 1
           fi
+
+          echo "ZIP encontrado: $ZIP_FILE"
 
           mkdir -p staging
           unzip -q "$ZIP_FILE" -d staging
 
-          PROJECT_DIR="$(find staging -name pubspec.yaml -printf '%h\n' | head -n 1)"
+          PROJECT_DIR="$(find staging \
+            -name pubspec.yaml \
+            -printf '%h\n' | head -n 1)"
 
           if [ -z "$PROJECT_DIR" ]; then
             echo "ERRO: pubspec.yaml não encontrado."
@@ -64,7 +73,7 @@ jobs:
 
           echo "BUILD_DIR=$BUILD_DIR" >> "$GITHUB_ENV"
 
-      - name: Ativar permissoes de voz
+      - name: Configurar permissoes de voz
         shell: bash
         run: |
           set -e
@@ -84,9 +93,23 @@ jobs:
           with open(path, "r", encoding="utf-8") as file:
               content = file.read()
 
-          permissions = """
-              <uses-permission android:name="android.permission.RECORD_AUDIO"/>
-              <uses-permission android:name="android.permission.INTERNET"/>
+          permissions = [
+              '    <uses-permission android:name="android.permission.RECORD_AUDIO"/>',
+              '    <uses-permission android:name="android.permission.INTERNET"/>'
+          ]
+
+          for permission in permissions:
+              permission_name = permission.split('"')[1]
+
+              if permission_name not in content:
+                  content = content.replace(
+                      "<application",
+                      permission + "\n    <application",
+                      1
+                  )
+
+          if "<queries>" not in content:
+              queries = """
               <queries>
                   <intent>
                       <action android:name="android.speech.RecognitionService"/>
@@ -94,26 +117,37 @@ jobs:
               </queries>
           """
 
-          if "android.permission.RECORD_AUDIO" not in content:
               content = content.replace(
                   "<application",
-                  permissions + "\n    <application",
+                  queries + "\n    <application",
                   1
               )
 
           with open(path, "w", encoding="utf-8") as file:
               file.write(content)
 
-          print("Permissões de voz configuradas.")
+          print("Permissões de microfone e reconhecimento de voz configuradas.")
           PY
 
       - name: Instalar dependencias
+        shell: bash
         run: |
+          set -e
           cd "$BUILD_DIR"
           flutter pub get
 
-      - name: Gerar APK
+      - name: Verificar projeto
+        shell: bash
         run: |
+          set -e
+          cd "$BUILD_DIR"
+          flutter doctor -v
+          flutter pub deps
+
+      - name: Gerar APK
+        shell: bash
+        run: |
+          set -e
           cd "$BUILD_DIR"
           flutter build apk --release
 
@@ -123,3 +157,4 @@ jobs:
           name: English-Music-Academy-APK
           path: build_project/build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
+          retention-days: 14
