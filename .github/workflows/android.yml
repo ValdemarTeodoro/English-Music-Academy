@@ -1,160 +1,59 @@
-
-
-name: Gerar APK Android
+name: Build English Music Academy APK
 
 on:
-  workflow_dispatch:
   push:
-    branches:
-      - main
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Obter repositorio
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Instalar Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Instalar Flutter
+      - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: stable
           cache: true
 
-      - name: Preparar projeto
-        shell: bash
+      # Ensure the Gradle wrapper exists on the GitHub runner.
+      - name: Complete Android platform scaffolding
+        run: flutter create --platforms=android --org com.englishmusicacademy --project-name english_music_academy .
+
+      - name: Ensure microphone and network permissions
         run: |
-          set -e
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          manifest = Path('android/app/src/main/AndroidManifest.xml')
+          content = manifest.read_text()
+          marker = '<manifest'
+          end = content.find('>', content.find(marker)) + 1
+          permissions = '\n    <uses-permission android:name="android.permission.RECORD_AUDIO" />\n    <uses-permission android:name="android.permission.INTERNET" />'
+          if 'android.permission.RECORD_AUDIO' not in content:
+              content = content[:end] + permissions + content[end:]
+          manifest.write_text(content)
+          PYCODE
 
-          ZIP_FILE="$(find . -type f \
-            -name 'English_Music_Academy_Atualizado.zip' \
-            -not -path './.git/*' \
-            -print -quit)"
+      - name: Install dependencies
+        run: flutter pub get
 
-          if [ -z "$ZIP_FILE" ]; then
-            echo "ERRO: ZIP não encontrado no repositorio."
-            exit 1
-          fi
+      - name: Format Dart code
+        run: dart format lib
 
-          echo "ZIP encontrado: $ZIP_FILE"
+      - name: Run Flutter tests
+        run: flutter test
 
-          mkdir -p staging
-          unzip -q "$ZIP_FILE" -d staging
+      - name: Build release APK
+        run: flutter build apk --release
 
-          PROJECT_DIR="$(find staging \
-            -name pubspec.yaml \
-            -printf '%h\n' | head -n 1)"
-
-          if [ -z "$PROJECT_DIR" ]; then
-            echo "ERRO: pubspec.yaml não encontrado."
-            exit 1
-          fi
-
-          BUILD_DIR="$GITHUB_WORKSPACE/build_project"
-
-          flutter create \
-            --platforms=android \
-            --org com.example \
-            --project-name english_music_academy \
-            "$BUILD_DIR"
-
-          rsync -a \
-            --exclude='/android/' \
-            --exclude='/build/' \
-            --exclude='/.dart_tool/' \
-            "$PROJECT_DIR/" "$BUILD_DIR/"
-
-          echo "BUILD_DIR=$BUILD_DIR" >> "$GITHUB_ENV"
-
-      - name: Configurar permissoes de voz
-        shell: bash
-        run: |
-          set -e
-
-          MANIFEST="$BUILD_DIR/android/app/src/main/AndroidManifest.xml"
-
-          if [ ! -f "$MANIFEST" ]; then
-            echo "ERRO: AndroidManifest.xml não encontrado."
-            exit 1
-          fi
-
-          python3 - "$MANIFEST" <<'PY'
-          import sys
-
-          path = sys.argv[1]
-
-          with open(path, "r", encoding="utf-8") as file:
-              content = file.read()
-
-          permissions = [
-              '    <uses-permission android:name="android.permission.RECORD_AUDIO"/>',
-              '    <uses-permission android:name="android.permission.INTERNET"/>'
-          ]
-
-          for permission in permissions:
-              permission_name = permission.split('"')[1]
-
-              if permission_name not in content:
-                  content = content.replace(
-                      "<application",
-                      permission + "\n    <application",
-                      1
-                  )
-
-          if "<queries>" not in content:
-              queries = """
-              <queries>
-                  <intent>
-                      <action android:name="android.speech.RecognitionService"/>
-                  </intent>
-              </queries>
-          """
-
-              content = content.replace(
-                  "<application",
-                  queries + "\n    <application",
-                  1
-              )
-
-          with open(path, "w", encoding="utf-8") as file:
-              file.write(content)
-
-          print("Permissões de microfone e reconhecimento de voz configuradas.")
-          PY
-
-      - name: Instalar dependencias
-        shell: bash
-        run: |
-          set -e
-          cd "$BUILD_DIR"
-          flutter pub get
-
-      - name: Verificar projeto
-        shell: bash
-        run: |
-          set -e
-          cd "$BUILD_DIR"
-          flutter doctor -v
-          flutter pub deps
-
-      - name: Gerar APK
-        shell: bash
-        run: |
-          set -e
-          cd "$BUILD_DIR"
-          flutter build apk --release
-
-      - name: Guardar APK
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: English-Music-Academy-APK
-          path: build_project/build/app/outputs/flutter-apk/app-release.apk
+          name: english-music-academy-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
-          retention-days: 14
