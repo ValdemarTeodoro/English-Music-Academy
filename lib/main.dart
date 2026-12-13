@@ -548,6 +548,7 @@ class _AcademyScreenState extends State<AcademyScreen> {
     String? expected,
     String? recognized,
     String? message,
+    bool? listening,
     bool? automatic,
   }) {
     dialogueData.value = dialogueData.value.copyWith(
