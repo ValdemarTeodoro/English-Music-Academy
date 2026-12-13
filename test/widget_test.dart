@@ -4,6 +4,6 @@ import 'package:english_music_academy/main.dart';
 void main() {
   testWidgets('A aplicação apresenta o título principal', (tester) async {
     await tester.pumpWidget(const EnglishMusicAcademyApp());
-    expect(find.text('English Music Academy'), findsOneWidget);
+    expect(find.text('ENGLISH MUSIC ACADEMY'), findsOneWidget);
   });
 }
