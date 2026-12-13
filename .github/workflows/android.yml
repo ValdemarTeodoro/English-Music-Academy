@@ -24,12 +24,8 @@ jobs:
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
-          channel: stable
+          flutter-version: '3.50.1'
           cache: true
-
-      # Ensure the Gradle wrapper exists on the GitHub runner.
-      - name: Complete Android platform scaffolding
-        run: flutter create --platforms=android --org com.englishmusicacademy --project-name english_music_academy .
 
       - name: Ensure microphone and network permissions
         run: |
