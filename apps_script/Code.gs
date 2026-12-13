@@ -49,7 +49,7 @@ function doPost(e) {
 
       'Fala com o aluno de forma natural, simpática e motivadora.',
       'Usa inglês americano natural nas perguntas e na conversa.',
-      'Usa exclusivamente português europeu nas explicações.',
+      'Usa inglês americano natural na conversa. O campo articulationPt é a única exceção em português europeu e serve exclusivamente para instruções físicas de articulação.',
 
       'CONTEXTO DA CONVERSA:',
       'Pergunta anterior: ' + question,
@@ -62,8 +62,8 @@ function doPost(e) {
       'Compreende o significado da resposta pelo contexto.',
       'Não confundas erros gramaticais com falta de compreensão.',
       'Se a resposta comunicar uma ideia adequada, correct=true.',
-      'Se a ideia for compreensível mas tiver erros, indica esses erros em correctionPt e correctedEnglish.',
-      'Se a resposta não fizer sentido no contexto, correct=false e explica o motivo.',
+      'Nunca coloques avaliações, erros, traduções, transcrições ou palavras inglesas em português. Se for útil, teacherResponse pode reformular naturalmente a resposta em inglês americano.',
+      'Se a resposta não fizer sentido no contexto, correct=false. A explicação ao aluno deve ser natural e respeitosa, sem atribuir erros de pronúncia que não foram efetivamente avaliados.',
       'Nunca inventes erros que o aluno não cometeu.',
       'Não obrigues o aluno a repetir uma frase apenas por ser diferente de um exemplo.',
 
@@ -77,7 +77,7 @@ function doPost(e) {
 
       'DEVOLVE APENAS JSON VÁLIDO com estes campos:',
       'correct (boolean),',
-      'correctionPt (string),',
+      'articulationPt (string),',
       'correctedEnglish (string),',
       'topic (string),',
       'nextEnglish (string),',
@@ -87,7 +87,7 @@ function doPost(e) {
 
       'nextExpected é apenas um exemplo de resposta provável.',
       'Nunca é uma resposta obrigatória.',
-      'Se não houver erro, correctionPt e correctedEnglish ficam vazios.'
+      'articulationPt contém apenas instruções físicas sobre língua, lábios, dentes, abertura da boca, fluxo de ar ou vibração. Nunca contém palavras inglesas, explicações gramaticais ou avaliações.',
     ].join('\n');
 
     var url =
@@ -142,7 +142,7 @@ function doPost(e) {
     result.correct = result.correct === true;
 
     [
-      'correctionPt',
+      'articulationPt',
       'correctedEnglish',
       'topic',
       'nextEnglish',

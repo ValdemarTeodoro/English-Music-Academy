@@ -822,28 +822,36 @@ class _AcademyScreenState extends State<AcademyScreen> {
     }
   }
 
-  // Explicação em português de Portugal e demonstração em inglês americano.
+  // Português: apenas instruções físicas de articulação.
+  // Inglês: demonstração na voz americana.
 
   Future<void> speakGuidedCorrection(
-    String explanation,
+    String articulationPt,
     String correctedEnglish,
   ) async {
     if (!ttsReady) return;
     try {
       await speech.stop();
       await tts.stop();
-      await _speakWithTeacher(
-        explanation,
-        'pt-PT',
-        rate: 0.46,
-        pitch: activeTeacher.female ? 1.14 : 1.02,
-      );
-      await _speakWithTeacher(
-        correctedEnglish,
-        'en-US',
-        rate: 0.36,
-        pitch: activeTeacher.pitch,
-      );
+
+      if (articulationPt.trim().isNotEmpty) {
+        await _speakWithTeacher(
+          articulationPt.trim(),
+          'pt-PT',
+          rate: 0.46,
+          pitch: activeTeacher.female ? 1.14 : 1.02,
+        );
+      }
+
+      if (correctedEnglish.trim().isNotEmpty) {
+        await _speakWithTeacher(
+          correctedEnglish.trim(),
+          'en-US',
+          rate: 0.36,
+          pitch: activeTeacher.pitch,
+        );
+      }
+
       await tts.setSpeechRate(0.43);
     } catch (e) {
       debugPrint('Erro na correção da conversa guiada: $e');
@@ -857,37 +865,8 @@ class _AcademyScreenState extends State<AcademyScreen> {
       await speech.stop();
       await tts.stop();
 
-      final spoken = normalize(answer);
-      final expected = normalize(target);
-
-      String explanation;
-
-      if (spoken.isEmpty) {
-        explanation =
-            'Não consegui reconhecer a tua resposta. Vamos ouvir novamente e tentar outra vez.';
-      } else {
-        final matches = compareWords(answer, target);
-
-        final words = expected
-            .split(' ')
-            .where((word) => word.isNotEmpty)
-            .toList();
-
-        final incorrectWords = <String>[];
-
-        for (int i = 0; i < words.length; i++) {
-          if (i >= matches.length || !matches[i]) {
-            incorrectWords.add(words[i]);
-          }
-        }
-
-        explanation = incorrectWords.isNotEmpty
-            ? 'Ainda não está correto. O reconhecimento de voz não confirmou estas palavras: ${incorrectWords.join(', ')}. Ouve com atenção a explicação e a demonstração. Depois tenta novamente.'
-            : 'A resposta ainda não corresponde exatamente à frase esperada. Ouve com atenção a frase correta e tenta reproduzi-la novamente.';
-      }
-
       await _speakWithTeacher(
-        explanation,
+        'Mantém a língua relaxada, ajusta a posição dos lábios e controla o fluxo de ar. Ouve a demonstração e tenta novamente.',
         'pt-PT',
         rate: 0.46,
         pitch: activeTeacher.female ? 1.14 : 1.02,
@@ -1773,12 +1752,13 @@ class _AcademyScreenState extends State<AcademyScreen> {
     } else if (!correct && mounted) {
       if (isGuidedDialogue) {
         if (aiResult != null) {
-          final explanation = (aiResult['correctionPt'] ??
-                  'A tua resposta precisa de um pequeno ajuste.')
-              .toString();
-          final corrected = (aiResult['correctedEnglish'] ?? '').toString();
-          if (explanation.isNotEmpty && corrected.isNotEmpty) {
-            await speakGuidedCorrection(explanation, corrected);
+          final articulation =
+              (aiResult['articulationPt'] ?? '').toString().trim();
+          final corrected =
+              (aiResult['correctedEnglish'] ?? '').toString().trim();
+
+          if (articulation.isNotEmpty || corrected.isNotEmpty) {
+            await speakGuidedCorrection(articulation, corrected);
           }
         } else {
           await speakGuidedCorrection(
