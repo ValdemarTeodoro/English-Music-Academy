@@ -2,15 +2,20 @@ name: Build English Music Academy APK
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [main, master]
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ema-android-build
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -20,12 +25,22 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.50.1'
           cache: true
+
+      - name: Configure Gradle retries
+        run: |
+          mkdir -p "$HOME/.gradle"
+          cat >> "$HOME/.gradle/gradle.properties" <<'PROPS'
+          org.gradle.caching=true
+          org.gradle.parallel=false
+          org.gradle.workers.max=2
+          PROPS
 
       - name: Ensure microphone and network permissions
         run: |
@@ -35,8 +50,13 @@ jobs:
           content = manifest.read_text()
           marker = '<manifest'
           end = content.find('>', content.find(marker)) + 1
-          permissions = '\n    <uses-permission android:name="android.permission.RECORD_AUDIO" />\n    <uses-permission android:name="android.permission.INTERNET" />'
+          permissions = '''
+              <uses-permission android:name="android.permission.RECORD_AUDIO" />
+              <uses-permission android:name="android.permission.INTERNET" />
+          '''
           if 'android.permission.RECORD_AUDIO' not in content:
+              content = content[:end] + permissions + content[end:]
+          if 'android.permission.INTERNET' not in content:
               content = content[:end] + permissions + content[end:]
           manifest.write_text(content)
           PYCODE
@@ -45,13 +65,23 @@ jobs:
         run: flutter pub get
 
       - name: Format Dart code
-        run: dart format lib
+        run: dart format --set-exit-if-changed lib
 
       - name: Run Flutter tests
         run: flutter test
 
       - name: Build release APK
-        run: flutter build apk --release
+        run: |
+          for attempt in 1 2 3; do
+            echo "Tentativa de compilação $attempt de 3"
+            if flutter build apk --release; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              sleep $((attempt * 30))
+            fi
+          done
+          exit 1
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
