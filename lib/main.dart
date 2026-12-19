@@ -1,4 +1,3 @@
-
 import 'dart:convert';
 import 'dart:io';
 
@@ -250,6 +249,23 @@ class _AcademyScreenState extends State<AcademyScreen> {
   bool progressLoaded = false;
 
   int totalXp = 0;
+  // AVALIAÇÃO INICIAL CEFR
+  bool hasCompletedPlacement = false;
+  String cefrLevelCode = '';
+  String cefrLevelName = '';
+  double cefrConfidence = 0.0;
+  List<String> cefrStrengths = [];
+  List<String> cefrNeedsWork = [];
+  String cefrRecommendation = '';
+  String cefrNextFocus = '';
+  bool placementInProgress = false;
+  bool placementSubmitting = false;
+  List<Map<String, String>> placementAnswers = [];
+  int placementQuestionIndex = 0;
+  String placementRecognizedText = '';
+  bool placementListening = false;
+  bool placementMicSessionActive = false;
+  String placementSpeechMessage = '';
   final Set<String> rewardedExercises = {};
   final Set<String> rewardedMasteryBonuses = {};
   final List<String> recentAchievements = [];
@@ -362,6 +378,29 @@ class _AcademyScreenState extends State<AcademyScreen> {
 
           totalXp = (decoded['totalXp'] as num?)?.toInt() ?? 0;
 
+          // RECUPERAR AVALIAÇÃO CEFR
+          hasCompletedPlacement =
+              decoded['hasCompletedPlacement'] == true;
+          cefrLevelCode = (decoded['cefrLevelCode'] ?? '').toString();
+          cefrLevelName = (decoded['cefrLevelName'] ?? '').toString();
+          cefrConfidence =
+              (decoded['cefrConfidence'] as num?)?.toDouble() ?? 0.0;
+
+          final savedStrengths = decoded['cefrStrengths'];
+          if (savedStrengths is List) {
+            cefrStrengths =
+                savedStrengths.map((item) => item.toString()).toList();
+          }
+
+          final savedNeedsWork = decoded['cefrNeedsWork'];
+          if (savedNeedsWork is List) {
+            cefrNeedsWork =
+                savedNeedsWork.map((item) => item.toString()).toList();
+          }
+
+          cefrRecommendation =
+              (decoded['cefrRecommendation'] ?? '').toString();
+          cefrNextFocus = (decoded['cefrNextFocus'] ?? '').toString();
           final savedRewarded = decoded['rewardedExercises'];
 
           if (savedRewarded is List) {
@@ -410,7 +449,16 @@ class _AcademyScreenState extends State<AcademyScreen> {
         'wordCorrectCounts': wordCorrectCounts,
         'masteredWords': masteredWords.toList(),
         'totalXp': totalXp,
-        'rewardedExercises': rewardedExercises.toList(),
+        // GUARDAR AVALIAÇÃO CEFR
+        'hasCompletedPlacement': hasCompletedPlacement,
+        'cefrLevelCode': cefrLevelCode,
+        'cefrLevelName': cefrLevelName,
+        'cefrConfidence': cefrConfidence,
+        'cefrStrengths': cefrStrengths,
+        'cefrNeedsWork': cefrNeedsWork,
+        'cefrRecommendation': cefrRecommendation,
+        'cefrNextFocus': cefrNextFocus,
+          'rewardedExercises': rewardedExercises.toList(),
         'rewardedMasteryBonuses': rewardedMasteryBonuses.toList(),
         'recentAchievements': recentAchievements,
       };
@@ -540,6 +588,156 @@ class _AcademyScreenState extends State<AcademyScreen> {
       client?.close(force: true);
     }
     return null;
+  }
+
+  String? lastPlacementAiError;
+
+  Future<Map<String, dynamic>?> requestPlacementAi({
+    required List<Map<String, String>> answers,
+  }) async {
+    HttpClient? client;
+
+    try {
+      client = HttpClient()
+        ..connectionTimeout = const Duration(seconds: 30);
+
+      final request = await client.postUrl(Uri.parse(_guidedAiUrl));
+      request.followRedirects = false;
+      request.headers.contentType = ContentType.json;
+      request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+
+      request.write(jsonEncode({
+        'action': 'placement',
+        'answers': answers,
+      }));
+
+      var response = await request.close();
+
+      final isRedirect =
+          response.statusCode == HttpStatus.movedPermanently ||
+          response.statusCode == HttpStatus.found ||
+          response.statusCode == HttpStatus.seeOther ||
+          response.statusCode == HttpStatus.temporaryRedirect ||
+          response.statusCode == HttpStatus.permanentRedirect;
+
+      if (isRedirect) {
+        final location =
+            response.headers.value(HttpHeaders.locationHeader);
+
+        await response.drain<void>();
+
+        if (location == null || location.isEmpty) {
+          throw HttpException(
+            'O Google Apps Script redirecionou sem indicar o destino.',
+          );
+        }
+
+        final redirectedRequest = await client.getUrl(
+          Uri.parse(_guidedAiUrl).resolve(location),
+        );
+
+        redirectedRequest.headers.set(
+          HttpHeaders.acceptHeader,
+          'application/json',
+        );
+
+        response = await redirectedRequest.close();
+      }
+
+      final body = await response.transform(utf8.decoder).join();
+
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw HttpException(
+          'HTTP ${response.statusCode}: '
+          '${body.isEmpty ? 'sem resposta do servidor' : body}',
+        );
+      }
+
+      final decoded = jsonDecode(body);
+
+      if (decoded is Map<String, dynamic> &&
+          decoded['status'] != 'error') {
+        lastPlacementAiError = null;
+        return decoded;
+      }
+
+      final message =
+          decoded is Map ? decoded['message']?.toString() : null;
+
+      throw HttpException(
+        message?.isNotEmpty == true
+            ? message!
+            : 'A avaliação devolveu uma resposta inválida.',
+      );
+    } catch (e) {
+      lastPlacementAiError = e.toString();
+      debugPrint('Erro na avaliação CEFR: $e');
+    } finally {
+      client?.close(force: true);
+    }
+
+    return null;
+  }
+
+  // VALIDA E GUARDA O RESULTADO DA AVALIACAO CEFR
+  Future<bool> applyPlacementResult(Map<String, dynamic> result) async {
+    const validLevels = {
+      'PRE_A1', 'A1', 'A2', 'B1', 'B2', 'C1', 'C2',
+    };
+
+    final levelCode = (result['levelCode'] ?? '').toString().trim();
+    final levelName = (result['levelName'] ?? '').toString().trim();
+    final recommendation =
+        (result['recommendation'] ?? '').toString().trim();
+    final nextFocus = (result['nextFocus'] ?? '').toString().trim();
+    final confidenceValue = result['confidence'];
+
+    if (result['status'] != 'ok' ||
+        !validLevels.contains(levelCode) ||
+        levelName.isEmpty ||
+        recommendation.isEmpty ||
+        nextFocus.isEmpty ||
+        confidenceValue is! num ||
+        !confidenceValue.isFinite ||
+        confidenceValue < 0 ||
+        confidenceValue > 1) {
+      lastPlacementAiError = 'A Gemini devolveu uma avaliação incompleta ou inválida.';
+      return false;
+    }
+
+    List<String> readList(dynamic value) {
+      if (value is! List) return [];
+      return value
+          .map((item) => item.toString().trim())
+          .where((item) => item.isNotEmpty)
+          .toList();
+    }
+
+    final strengths = readList(result['strengths']);
+    final needsWork = readList(result['needsWork']);
+
+    if (strengths.isEmpty || needsWork.isEmpty) {
+      lastPlacementAiError = 'A avaliação não incluiu pontos fortes e áreas a melhorar.';
+      return false;
+    }
+
+    if (!mounted) return false;
+
+    setState(() {
+      cefrLevelCode = levelCode;
+      cefrLevelName = levelName;
+      cefrConfidence = confidenceValue.toDouble();
+      cefrStrengths = strengths;
+      cefrNeedsWork = needsWork;
+      cefrRecommendation = recommendation;
+      cefrNextFocus = nextFocus;
+      hasCompletedPlacement = true;
+      placementInProgress = false;
+      placementSubmitting = false;
+    });
+
+    await saveProgress();
+    return true;
   }
 
   void updateDialogue({
@@ -826,6 +1024,7 @@ class _AcademyScreenState extends State<AcademyScreen> {
   // Inglês: demonstração na voz americana.
 
   Future<void> speakGuidedCorrection(
+    String correctionPt,
     String articulationPt,
     String correctedEnglish,
   ) async {
@@ -833,6 +1032,15 @@ class _AcademyScreenState extends State<AcademyScreen> {
     try {
       await speech.stop();
       await tts.stop();
+
+      if (correctionPt.trim().isNotEmpty) {
+        await _speakWithTeacher(
+          correctionPt.trim(),
+          'pt-PT',
+          rate: 0.46,
+          pitch: activeTeacher.female ? 1.14 : 1.02,
+        );
+      }
 
       if (articulationPt.trim().isNotEmpty) {
         await _speakWithTeacher(
@@ -975,7 +1183,15 @@ class _AcademyScreenState extends State<AcademyScreen> {
         onStatus: (status) {
           if (!mounted) return;
 
-          setState(() {
+
+          if (placementMicSessionActive) {
+            setState(() {
+              placementListening = status == 'listening';
+            });
+            return;
+          }
+
+setState(() {
             listening = status == 'listening';
           });
 
@@ -986,7 +1202,17 @@ class _AcademyScreenState extends State<AcademyScreen> {
 
           if (!mounted) return;
 
-          setState(() {
+
+          if (placementMicSessionActive) {
+            setState(() {
+              placementListening = false;
+              placementSpeechMessage =
+                  'Não foi possível reconhecer a resposta. Tenta novamente.';
+            });
+            return;
+          }
+
+setState(() {
             listening = false;
             processingFinal = false;
             speechMessage =
@@ -1013,6 +1239,92 @@ class _AcademyScreenState extends State<AcademyScreen> {
   }
 
   
+
+
+  // MICROFONE EXCLUSIVO DA AVALIACAO INICIAL CEFR
+  Future<void> startPlacementHold() async {
+    if (placementMicSessionActive || manualHoldActive || listening) return;
+
+    if (!speechReady) {
+      await initializeSpeech();
+    }
+
+    if (!speechReady || !mounted) {
+      if (mounted) {
+        setState(() {
+          placementSpeechMessage =
+              'Permite o acesso ao microfone nas definições do Android.';
+        });
+      }
+      return;
+    }
+
+    await speech.stop();
+
+    if (!mounted) return;
+
+    setState(() {
+      placementMicSessionActive = true;
+      placementListening = true;
+      placementRecognizedText = '';
+      placementSpeechMessage = 'A ouvir... Continua a falar!';
+    });
+
+    try {
+      await speech.listen(
+        localeId: 'en_US',
+        listenFor: const Duration(minutes: 1),
+        pauseFor: const Duration(seconds: 5),
+        partialResults: true,
+        cancelOnError: true,
+        listenMode: stt.ListenMode.dictation,
+        onResult: (result) {
+          if (!mounted || !placementMicSessionActive) return;
+
+          setState(() {
+            placementRecognizedText = result.recognizedWords;
+            placementSpeechMessage = placementRecognizedText.isEmpty
+                ? 'A ouvir... Continua a falar!'
+                : 'Resposta captada. Podes continuar ou terminar.';
+          });
+        },
+      );
+    } catch (e) {
+      debugPrint('Erro no microfone da avaliação CEFR: $e');
+
+      if (mounted) {
+        setState(() {
+          placementMicSessionActive = false;
+          placementListening = false;
+          placementSpeechMessage = 'Erro ao iniciar o microfone. Tenta novamente.';
+        });
+      }
+    }
+  }
+
+  Future<String> endPlacementHold() async {
+    if (!placementMicSessionActive) return placementRecognizedText.trim();
+
+    await speech.stop();
+    await Future.delayed(const Duration(milliseconds: 400));
+
+    final answer = placementRecognizedText.trim();
+
+    if (mounted) {
+      setState(() {
+        placementMicSessionActive = false;
+        placementListening = false;
+        placementSpeechMessage = answer.isEmpty
+            ? 'Não foi captada nenhuma resposta. Tenta novamente.'
+            : 'Resposta registada.';
+      });
+    } else {
+      placementMicSessionActive = false;
+      placementListening = false;
+    }
+
+    return answer;
+  }
 
   String normalize(String value) {
     var normalized = value.toLowerCase().trim();
@@ -1603,6 +1915,7 @@ class _AcademyScreenState extends State<AcademyScreen> {
         );
         await speakGuidedCorrection(
           'Não consegui contactar o professor de inteligência artificial. A pergunta mantém-se. Tenta novamente.',
+          '',
           'Please try again.',
         );
         processingFinal = false;
@@ -1688,6 +2001,25 @@ class _AcademyScreenState extends State<AcademyScreen> {
         resultMessage = correct
             ? 'IA Gemini ativa: resposta compreendida. A conversa vai continuar.'
             : 'IA Gemini ativa: o professor vai explicar a correção.';
+
+        if (!correct) {
+          final correctionPt =
+              (aiResult['correctionPt'] ?? '').toString().trim();
+          final articulationPt =
+              (aiResult['articulationPt'] ?? '').toString().trim();
+          final correctedEnglish =
+              (aiResult['correctedEnglish'] ?? '').toString().trim();
+
+          if (correctionPt.isNotEmpty) {
+            resultMessage += '\n\nExplicação linguística: $correctionPt';
+          }
+          if (articulationPt.isNotEmpty) {
+            resultMessage += '\n\nDica de articulação: $articulationPt';
+          }
+          if (correctedEnglish.isNotEmpty) {
+            resultMessage += '\n\nFrase correcta: $correctedEnglish';
+          }
+        }
       } else {
         resultMessage = 'IA indisponível: ${lastGuidedAiError ?? 'não foi possível obter resposta'}. A conversa automática não recebeu avaliação da IA.';
       }
@@ -1752,17 +2084,26 @@ class _AcademyScreenState extends State<AcademyScreen> {
     } else if (!correct && mounted) {
       if (isGuidedDialogue) {
         if (aiResult != null) {
+          final correctionPt =
+              (aiResult['correctionPt'] ?? '').toString().trim();
           final articulation =
               (aiResult['articulationPt'] ?? '').toString().trim();
           final corrected =
               (aiResult['correctedEnglish'] ?? '').toString().trim();
 
-          if (articulation.isNotEmpty || corrected.isNotEmpty) {
-            await speakGuidedCorrection(articulation, corrected);
+          if (correctionPt.isNotEmpty ||
+              articulation.isNotEmpty ||
+              corrected.isNotEmpty) {
+            await speakGuidedCorrection(
+              correctionPt,
+              articulation,
+              corrected,
+            );
           }
         } else {
           await speakGuidedCorrection(
             'Não consegui contactar o professor de inteligência artificial. Verifica a ligação e tenta novamente.',
+            '',
             'Please try again.',
           );
         }
@@ -1953,6 +2294,90 @@ class _AcademyScreenState extends State<AcademyScreen> {
     );
   }
 
+
+  void openPlacement() {
+    if (placementInProgress ||
+        placementMicSessionActive ||
+        manualHoldActive ||
+        listening) {
+      return;
+    }
+
+    setState(() {
+      placementInProgress = true;
+      placementSubmitting = false;
+      placementAnswers = [];
+      placementQuestionIndex = 0;
+      placementRecognizedText = '';
+      placementListening = false;
+      placementSpeechMessage = '';
+    });
+
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => PlacementScreen(
+          onSpeak: speak,
+          onStartHold: startPlacementHold,
+          onEndHold: endPlacementHold,
+          onEvaluate: evaluatePlacementAnswers,
+          onCancel: cancelPlacement,
+        ),
+      ),
+    );
+  }
+
+  Future<Map<String, dynamic>?> evaluatePlacementAnswers(
+    List<Map<String, String>> answers,
+  ) async {
+    if (answers.length < 5) {
+      lastPlacementAiError =
+          'A avaliação necessita de pelo menos cinco respostas.';
+      return null;
+    }
+
+    if (mounted) {
+      setState(() {
+        placementSubmitting = true;
+        placementAnswers = List<Map<String, String>>.from(answers);
+      });
+    }
+
+    final result = await requestPlacementAi(answers: answers);
+
+    if (result == null) {
+      if (mounted) {
+        setState(() => placementSubmitting = false);
+      }
+      return null;
+    }
+
+    final saved = await applyPlacementResult(result);
+
+    if (!saved) {
+      if (mounted) {
+        setState(() => placementSubmitting = false);
+      }
+      return null;
+    }
+
+    return result;
+  }
+
+  Future<void> cancelPlacement() async {
+    if (placementMicSessionActive) {
+      await endPlacementHold();
+    }
+
+    if (!mounted) return;
+
+    setState(() {
+      placementInProgress = false;
+      placementSubmitting = false;
+      placementListening = false;
+      placementMicSessionActive = false;
+    });
+  }
+
   @override
   void dispose() {
     dialogueAuto = false;
@@ -1972,6 +2397,7 @@ class _AcademyScreenState extends State<AcademyScreen> {
         onSpeak: speak,
         onPractice: () => setState(() => selectedTab = 1),
         onDialogue: openDialogue,
+        onPlacement: openPlacement,
       ),
       PracticeScreen(
         onSpeak: speak,
@@ -2046,12 +2472,14 @@ class HomeScreen extends StatelessWidget {
   final Future<void> Function(String) onSpeak;
   final VoidCallback onPractice;
   final VoidCallback onDialogue;
+  final VoidCallback onPlacement;
 
   const HomeScreen({
     super.key,
     required this.onSpeak,
     required this.onPractice,
     required this.onDialogue,
+    required this.onPlacement,
   });
 
   @override
@@ -2165,6 +2593,39 @@ class HomeScreen extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                const Icon(Icons.assessment, color: violet, size: 32),
+                const SizedBox(height: 10),
+                const Text(
+                  'AVALIAÇÃO INICIAL CEFR',
+                  style: TextStyle(
+                    color: violet,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Descobre o teu nível de inglês através de uma conversa com a professora IA.',
+                  style: TextStyle(color: Colors.white70),
+                ),
+                const SizedBox(height: 15),
+                ElevatedButton.icon(
+                  onPressed: onPlacement,
+                  icon: const Icon(Icons.mic),
+                  label: const Text('INICIAR AVALIAÇÃO'),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+        Card(
+          color: panel,
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+
                 const Icon(Icons.school, color: mint, size: 32),
                 const SizedBox(height: 10),
                 const Text(
@@ -2190,6 +2651,348 @@ class HomeScreen extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+
+class PlacementScreen extends StatefulWidget {
+  final Future<void> Function(String) onSpeak;
+  final Future<void> Function() onStartHold;
+  final Future<String> Function() onEndHold;
+  final Future<Map<String, dynamic>?> Function(
+    List<Map<String, String>>,
+  ) onEvaluate;
+  final Future<void> Function() onCancel;
+
+  const PlacementScreen({
+    super.key,
+    required this.onSpeak,
+    required this.onStartHold,
+    required this.onEndHold,
+    required this.onEvaluate,
+    required this.onCancel,
+  });
+
+  @override
+  State<PlacementScreen> createState() => _PlacementScreenState();
+}
+
+class _PlacementScreenState extends State<PlacementScreen> {
+  static const List<String> questions = [
+    'What is your name, and where are you from?',
+    'What do you do every day?',
+    'What did you do last weekend?',
+    'What would you like to do in the future?',
+    'Why are you learning English?',
+  ];
+
+  int questionIndex = 0;
+  final List<Map<String, String>> answers = [];
+  String recognizedText = '';
+  String message = 'Ouve a pergunta e mantém o botão premido para responder.';
+  bool isListening = false;
+  bool isBusy = false;
+  Map<String, dynamic>? result;
+  Future<void>? startOperation;
+
+  Future<void> beginHold() async {
+    if (isBusy || isListening || result != null) return;
+
+    setState(() {
+      isListening = true;
+      recognizedText = '';
+      message = 'A preparar o microfone...';
+    });
+
+    startOperation = startListening();
+    await startOperation;
+  }
+
+  Future<void> startListening() async {
+    try {
+      await widget.onStartHold();
+      if (mounted && isListening) {
+        setState(() {
+          message = 'A ouvir... Continua a falar!';
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          isListening = false;
+          message = 'Não foi possível iniciar a gravação. Tenta novamente.';
+        });
+      }
+    }
+  }
+
+  Future<void> finishHold() async {
+    if (!isListening) return;
+
+    try {
+      await startOperation;
+      final answer = await widget.onEndHold();
+
+      if (!mounted) return;
+
+      setState(() {
+        isListening = false;
+        recognizedText = answer.trim();
+        message = recognizedText.isEmpty
+            ? 'Não foi captada nenhuma resposta. Tenta novamente.'
+            : 'Resposta captada. Podes guardá-la.';
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          isListening = false;
+          message = 'Ocorreu um erro na gravação. Tenta novamente.';
+        });
+      }
+    }
+  }
+
+  Future<void> saveAnswer() async {
+    if (isBusy || recognizedText.trim().isEmpty) {
+      setState(() {
+        message = 'Grava uma resposta antes de continuar.';
+      });
+      return;
+    }
+
+    answers.add({
+      'question': questions[questionIndex],
+      'answer': recognizedText.trim(),
+    });
+
+    if (questionIndex < questions.length - 1) {
+      setState(() {
+        questionIndex++;
+        recognizedText = '';
+        message = 'Ouve a próxima pergunta e responde.';
+      });
+      return;
+    }
+
+    await submitAnswers();
+  }
+
+  Future<void> submitAnswers() async {
+    setState(() {
+      isBusy = true;
+      message = 'A professora IA está a avaliar as tuas respostas...';
+    });
+
+    final evaluated = await widget.onEvaluate(
+      List<Map<String, String>>.from(answers),
+    );
+
+    if (!mounted) return;
+
+    setState(() {
+      isBusy = false;
+      if (evaluated != null) {
+        result = evaluated;
+        message = 'Avaliação concluída.';
+      } else {
+        message = 'Não foi possível concluir a avaliação. Podes tentar novamente.';
+      }
+    });
+  }
+
+  Future<void> closeScreen() async {
+    await widget.onCancel();
+    if (mounted) {
+      Navigator.of(context).pop();
+    }
+  }
+
+  List<String> resultItems(dynamic value) {
+    if (value is! List) return [];
+    return value.map((item) => item.toString()).toList();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return WillPopScope(
+      onWillPop: () async {
+        await widget.onCancel();
+        return true;
+      },
+      child: Scaffold(
+        backgroundColor: ink,
+        appBar: AppBar(
+          backgroundColor: panel,
+          foregroundColor: Colors.white,
+          title: const Text('AVALIAÇÃO INICIAL CEFR'),
+          leading: IconButton(
+            icon: const Icon(Icons.arrow_back),
+            onPressed: closeScreen,
+          ),
+        ),
+        body: SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (result == null) ...[
+                  Text(
+                    'PERGUNTA ${questionIndex + 1} DE ${questions.length}',
+                    style: const TextStyle(
+                      color: mint,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  LinearProgressIndicator(
+                    value: (questionIndex + 1) / questions.length,
+                    backgroundColor: panel,
+                    color: mint,
+                  ),
+                  const SizedBox(height: 24),
+                  Text(
+                    questions[questionIndex],
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 23,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  ElevatedButton.icon(
+                    onPressed: isBusy
+                        ? null
+                        : () => widget.onSpeak(questions[questionIndex]),
+                    icon: const Icon(Icons.volume_up),
+                    label: const Text('OUVIR PERGUNTA'),
+                  ),
+                  const SizedBox(height: 18),
+                  GestureDetector(
+                    onTapDown: (_) => beginHold(),
+                    onTapUp: (_) => finishHold(),
+                    onTapCancel: finishHold,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 24,
+                        horizontal: 16,
+                      ),
+                      decoration: BoxDecoration(
+                        color: isListening ? violet : panel,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: violet),
+                      ),
+                      child: Column(
+                        children: [
+                          Icon(
+                            isListening ? Icons.mic : Icons.mic_none,
+                            color: Colors.white,
+                            size: 38,
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            isListening
+                                ? 'A GRAVAR — MANTÉM PREMIDO'
+                                : 'MANTER PREMIDO PARA FALAR',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    message,
+                    style: const TextStyle(color: Colors.white70),
+                  ),
+                  if (recognizedText.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      recognizedText,
+                      style: const TextStyle(color: mint, fontSize: 16),
+                    ),
+                  ],
+                  const SizedBox(height: 18),
+                  ElevatedButton(
+                    onPressed: isBusy || isListening ? null : saveAnswer,
+                    child: Text(
+                      questionIndex == questions.length - 1
+                          ? 'ENVIAR RESPOSTAS À PROFESSORA IA'
+                          : 'GUARDAR RESPOSTA E CONTINUAR',
+                    ),
+                  ),
+                ] else ...[
+                  const Text(
+                    'AVALIAÇÃO CONCLUÍDA',
+                    style: TextStyle(
+                      color: mint,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    '${result!['levelName'] ?? ''} (${result!['levelCode'] ?? ''})',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 27,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Confiança: ${((result!['confidence'] as num?)?.toDouble() ?? 0) * 100}%',
+                    style: const TextStyle(color: mint),
+                  ),
+                  const SizedBox(height: 18),
+                  const Text(
+                    'PONTOS FORTES',
+                    style: TextStyle(color: mint, fontWeight: FontWeight.bold),
+                  ),
+                  for (final item in resultItems(result!['strengths']))
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text('• $item', style: const TextStyle(color: Colors.white)),
+                    ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'A MELHORAR',
+                    style: TextStyle(color: warning, fontWeight: FontWeight.bold),
+                  ),
+                  for (final item in resultItems(result!['needsWork']))
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text('• $item', style: const TextStyle(color: Colors.white)),
+                    ),
+                  const SizedBox(height: 16),
+                  Text(
+                    'Recomendação: ${result!['recommendation'] ?? ''}',
+                    style: const TextStyle(color: Colors.white),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Próximo foco: ${result!['nextFocus'] ?? ''}',
+                    style: const TextStyle(color: Colors.white70),
+                  ),
+                  const SizedBox(height: 24),
+                  ElevatedButton(
+                    onPressed: closeScreen,
+                    child: const Text('CONCLUIR'),
+                  ),
+                ],
+                if (isBusy) ...[
+                  const SizedBox(height: 16),
+                  const Center(child: CircularProgressIndicator()),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

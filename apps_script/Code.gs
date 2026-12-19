@@ -26,6 +26,11 @@ function doPost(e) {
       throw new Error('GEMINI_API_KEY não encontrada.');
     }
 
+    // Avaliação inicial independente da conversação.
+    if (data.action === 'placement') {
+      return evaluatePlacement(data, apiKey);
+    }
+
     var teacher = String(data.teacher || 'James');
     var personality = String(
       data.personality || 'Professor paciente e encorajador.'
@@ -61,7 +66,7 @@ function doPost(e) {
       'Nunca exijas uma resposta previamente definida.',
       'Compreende o significado da resposta pelo contexto.',
       'Não confundas erros gramaticais com falta de compreensão.',
-      'Se a resposta comunicar uma ideia adequada, correct=true.',
+      'A compreensão da intenção e a correcção linguística são avaliações distintas. Compreender a intenção não significa que a frase esteja linguisticamente correcta.',
       'Nunca coloques avaliações, erros, traduções, transcrições ou palavras inglesas em português. Se for útil, teacherResponse pode reformular naturalmente a resposta em inglês americano.',
       'Se a resposta não fizer sentido no contexto, correct=false. A explicação ao aluno deve ser natural e respeitosa, sem atribuir erros de pronúncia que não foram efetivamente avaliados.',
       'Nunca inventes erros que o aluno não cometeu.',
@@ -75,8 +80,18 @@ function doPost(e) {
       'teacherResponse deve ser uma frase natural do professor em inglês.',
       'Não termines a conversa depois de uma resposta.',
 
+      'AVALIAÇÃO LINGUÍSTICA:',
+      'Avalia apenas o significado, a adequação contextual e a gramática da resposta escrita/transcrita.',
+      'Não avalies a pronúncia através do texto reconhecido.',
+      'Define correct=true apenas quando a intenção é compreendida e não existem erros linguísticos relevantes. Se a intenção for compreendida mas existirem erros linguísticos relevantes, define correct=false e explica-os em correctionPt.',
+      'Se existir um erro linguístico real, correct=false e correctionPt explica brevemente o erro em português europeu.',
+      'correctedEnglish apresenta a versão natural e correcta em inglês americano.',
+      'articulationPt é opcional e contém exclusivamente instruções físicas sobre língua, lábios, dentes, abertura da boca, fluxo de ar ou vibração.',
+      'Nunca uses articulationPt para avaliar, transcrever, classificar ou corrigir a pronúncia inglesa.',
+      'Nunca inventes erros linguísticos ou de pronúncia.',
       'DEVOLVE APENAS JSON VÁLIDO com estes campos:',
       'correct (boolean),',
+      'correctionPt (string),',
       'articulationPt (string),',
       'correctedEnglish (string),',
       'topic (string),',
@@ -139,9 +154,11 @@ function doPost(e) {
 
     var result = JSON.parse(text);
 
-    result.correct = result.correct === true;
-
+if (typeof result.correct !== 'boolean') {
+  throw new Error('O Gemini não devolveu uma avaliação válida.');
+}
     [
+      'correctionPt',
       'articulationPt',
       'correctedEnglish',
       'topic',
@@ -166,6 +183,202 @@ function doPost(e) {
     });
   }
 }
+
+
+/**
+ Avaliação inicial do nível de inglês segundo o QECR.
+ * Recebe um conjunto de respostas do aluno e devolve uma classificação.
+ */
+
+function evaluatePlacement(data, apiKey) {
+  var answers = Array.isArray(data.answers) ? data.answers : [];
+
+  if (answers.length < 5 || answers.length > 12) {
+    throw new Error('A avaliação necessita de 5 a 12 respostas.');
+  }
+
+  var cleanAnswers = [];
+
+  answers.forEach(function(item) {
+    if (!item || typeof item !== 'object') return;
+
+    var question = String(item.question || '').trim();
+    var answer = String(item.answer || '').trim();
+
+    if (question && answer) {
+      cleanAnswers.push({
+        question: question.substring(0, 500),
+        answer: answer.substring(0, 1500)
+      });
+    }
+  });
+
+  if (cleanAnswers.length < 5) {
+    throw new Error('Existem menos de cinco respostas válidas.');
+  }
+
+  var prompt = [
+    'És um avaliador pedagógico especializado em inglês americano da English Music Academy.',
+    'Avalia o nível global de inglês do aluno segundo o QECR.',
+    '',
+    'CRITÉRIOS DOS NÍVEIS:',
+    'PRE_A1: Não consegue ainda utilizar palavras ou expressões básicas de forma consistente. Compreensão e produção muito limitadas.',
+    'A1: Compreende e utiliza expressões quotidianas muito simples. Consegue apresentar-se e responder a perguntas pessoais básicas com frases curtas.',
+    'A2: Comunica em tarefas simples e rotineiras. Consegue descrever aspectos básicos da sua vida, passado e necessidades imediatas usando estruturas simples.',
+    'B1: Consegue lidar com situações habituais, construir discurso simples ligado e explicar experiências, acontecimentos, planos e opiniões com alguma autonomia.',
+    'B2: Comunica com espontaneidade e clareza sobre temas variados. Desenvolve argumentos, explica vantagens e desvantagens e utiliza estruturas linguísticas variadas.',
+    'C1: Comunica de forma fluente, flexível e bem organizada. Utiliza linguagem complexa e adequada a contextos sociais, académicos ou profissionais.',
+    'C2: Demonstra domínio muito elevado, preciso e flexível da língua, compreendendo nuances e expressando ideias complexas com grande naturalidade.',
+    '',
+    'MÉTODO DE AVALIAÇÃO:',
+    '1. Analisa todas as respostas em conjunto.',
+    '2. Considera compreensão demonstrada, vocabulário, gramática, construção de frases, variedade linguística e capacidade de desenvolver ideias.',
+    '3. Considera a complexidade das perguntas respondidas. Uma resposta curta a uma pergunta simples não demonstra, por si só, capacidade de nível elevado.',
+    '4. Distingue respostas memorizadas de evidências de comunicação autónoma, quando os dados permitirem.',
+    '5. Não atribuas B2, C1 ou C2 sem evidências consistentes em várias respostas.',
+    '6. Não atribuas um nível superior apenas porque uma frase está correcta.',
+    '7. Se as respostas forem insuficientes, contraditórias ou muito curtas, escolhe o nível mais conservador e indica a baixa confiança.',
+    '8. Não inventes competências que não estejam demonstradas.',
+    '',
+    'RESTRIÇÃO SOBRE PRONÚNCIA:',
+    'Não avalies pronúncia, sotaque, entoação ou articulação através de texto transcrito.',
+    'A avaliação considera exclusivamente evidências linguísticas presentes nas respostas.',
+    '',
+    'FORMATO DA RESPOSTA:',
+    'Devolve exclusivamente JSON válido, sem Markdown.',
+    'Campos obrigatórios:',
+    'levelCode: PRE_A1, A1, A2, B1, B2, C1 ou C2.',
+    'levelName: nome do nível em português europeu.',
+    'confidence: número entre 0 e 1.',
+    'strengths: lista de pontos fortes em português europeu.',
+    'needsWork: lista de aspectos a desenvolver em português europeu.',
+    'recommendation: recomendação pedagógica em português europeu.',
+    'nextFocus: próximo foco de aprendizagem em português europeu.',
+    '',
+    'RESPOSTAS DO ALUNO:',
+    JSON.stringify(cleanAnswers)
+  ].join('\n');
+
+  var url =
+    'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent';
+
+  var response = UrlFetchApp.fetch(url, {
+    method: 'post',
+    contentType: 'application/json',
+    headers: {
+      'x-goog-api-key': apiKey
+    },
+    payload: JSON.stringify({
+      contents: [{
+        parts: [{ text: prompt }]
+      }],
+      generationConfig: {
+        temperature: 0.1,
+        responseMimeType: 'application/json',
+        maxOutputTokens: 900
+      }
+    }),
+    muteHttpExceptions: true
+  });
+
+  var status = response.getResponseCode();
+  var body = response.getContentText();
+
+  if (status < 200 || status >= 300) {
+    throw new Error(
+      'Erro Gemini na avaliação (' + status + '): ' +
+      body.substring(0, 1000)
+    );
+  }
+
+  var gemini = JSON.parse(body);
+  var candidate = gemini.candidates && gemini.candidates[0];
+  var parts = candidate && candidate.content &&
+    candidate.content.parts;
+  var resultText = parts && parts[0] && parts[0].text;
+
+  if (!resultText) {
+    throw new Error('O Gemini não devolveu a classificação.');
+  }
+
+  var result = JSON.parse(resultText);
+  var allowed = ['PRE_A1', 'A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
+
+  if (!result || typeof result !== 'object' ||
+      allowed.indexOf(String(result.levelCode)) === -1) {
+    throw new Error('O Gemini devolveu um nível CEFR inválido.');
+  }
+
+  var confidence = Number(result.confidence);
+
+  if (!isFinite(confidence) || confidence < 0 || confidence > 1) {
+    throw new Error('O Gemini devolveu um valor de confiança inválido.');
+  }
+
+  var levelNames = {
+    PRE_A1: 'Pré-iniciante',
+    A1: 'Iniciante',
+    A2: 'Elementar',
+    B1: 'Intermédio',
+    B2: 'Intermédio superior',
+    C1: 'Avançado',
+    C2: 'Domínio proficiente'
+  };
+
+  function cleanTextList(value) {
+    if (!Array.isArray(value)) return [];
+
+    return value
+      .filter(function(item) {
+        return typeof item === 'string';
+      })
+      .map(function(item) {
+        return item.trim().substring(0, 300);
+      })
+      .filter(function(item) {
+        return item.length > 0;
+      })
+      .slice(0, 8);
+  }
+
+  result.status = 'ok';
+  result.levelName = levelNames[result.levelCode];
+  result.confidence = confidence;
+  result.strengths = cleanTextList(result.strengths);
+  result.needsWork = cleanTextList(result.needsWork);
+  result.recommendation = String(result.recommendation || '').trim();
+  result.nextFocus = String(result.nextFocus || '').trim();
+
+  if (!result.recommendation || !result.nextFocus) {
+    throw new Error('A recomendação pedagógica está incompleta.');
+  }
+
+  return jsonOutput(result);
+}
+
+
+/** Teste manual da avaliação inicial no editor do Apps Script. */
+function testarAvaliacaoInicial() {
+  var testEvent = {
+    postData: {
+      contents: JSON.stringify({
+        action: 'placement',
+        answers: [
+          { question: 'What is your name?', answer: 'My name is Ana.' },
+          { question: 'Where are you from?', answer: 'I am from Portugal.' },
+          { question: 'What do you do every day?', answer: 'I work and study English.' },
+          { question: 'What did you do yesterday?', answer: 'Yesterday I visited my family.' },
+          { question: 'What would you like to do in the future?', answer: 'I would like to travel and speak English.' },
+          { question: 'Why is learning English important to you?', answer: 'Because I want to communicate with people from other countries.' }
+        ]
+      })
+    }
+  };
+
+  var result = doPost(testEvent).getContent();
+  Logger.log(result);
+}
+
 
 function jsonOutput(value) {
   return ContentService
