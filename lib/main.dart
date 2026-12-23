@@ -134,44 +134,14 @@ class TeacherProfile {
 
 const List<TeacherProfile> teacherProfiles = [
   TeacherProfile(
-    id: 'emma',
-    name: 'Emma',
-    role: 'Professora paciente',
-    emoji: '👩‍🏫',
-    description: 'Ideal para começar do zero. Explica com calma e ajuda a ganhar confiança.',
-    personality: 'És a Emma, uma professora paciente, calorosa e muito encorajadora. Usa frases curtas, vocabulário simples e dá tempo ao aluno para pensar. Nunca o envergonhes por errar.',
-    female: true,
-    pitch: 1.12,
-  ),
-  TeacherProfile(
-    id: 'james',
-    name: 'James',
-    role: 'Professor motivador',
-    emoji: '👨‍🏫',
-    description: 'Dinâmico e energético. Incentiva a falar e celebra cada progresso.',
-    personality: 'És o James, um professor dinâmico, bem-disposto e motivador. Mantém a conversa animada, propõe pequenos desafios e celebra o esforço do aluno sem exagerar.',
-    female: false,
-    pitch: 0.96,
-  ),
-  TeacherProfile(
-    id: 'sophie',
-    name: 'Sophie',
-    role: 'Professora exigente',
-    emoji: '👩‍🏫',
-    description: 'Dá atenção à gramática, à construção das frases e à pronúncia.',
-    personality: 'És a Sophie, uma professora rigorosa mas justa. Corrige cuidadosamente a gramática, a escolha de palavras e a construção das frases. Explica sempre como melhorar, mantendo um tom respeitoso e positivo.',
+    id: 'sophia',
+    name: 'Sophia',
+    role: 'A tua companheira de conversação em inglês americano',
+    emoji: '✨',
+    description: 'Descontraída, divertida e motivadora. Aprende contigo através de conversas reais, sem medo de errar.',
+    personality: 'És a Sophia, uma professora de inglês americano adulta, divertida, descontraída, energética e empática. Tens humor leve e espontâneo, és expressiva e motivadora, mas nunca infantilizas, ridicularizas ou envergonhas o aluno. Ensinas através de conversas naturais e relevantes para adultos. Faz uma pergunta de cada vez, escuta o que o aluno quer dizer, demonstra interesse genuíno e adapta o vocabulário e a complexidade ao nível CEFR. Deixa o aluno terminar. Se compreenderes a intenção, mantém a conversa a avançar mesmo quando houver erros; corrige com delicadeza e de forma breve em português europeu apenas quando for útil, mostrando uma formulação natural em inglês americano. Não transformes a conversa num exercício nem exijas frases decoradas.',
     female: true,
     pitch: 1.08,
-  ),
-  TeacherProfile(
-    id: 'william',
-    name: 'William',
-    role: 'Professor conversador',
-    emoji: '👨‍🏫',
-    description: 'Especialista em diálogos do quotidiano, viagens e situações de trabalho.',
-    personality: 'És o William, um professor experiente e descontraído, especializado em conversação prática. Simula situações reais do quotidiano, viagens e trabalho. Faz perguntas naturais e ajuda o aluno a responder com espontaneidade.',
-    female: false,
-    pitch: 0.92,
   ),
 ];
 
@@ -233,6 +203,8 @@ class _AcademyScreenState extends State<AcademyScreen> {
   Map<String, dynamic>? lastGuidedAiResult;
   String currentGuidedQuestion = 'Hello! What is your name?';
   String lastGuidedAnswer = '';
+  // Últimos turnos da conversa, guardados para manter continuidade entre sessões.
+  List<String> guidedConversationHistory = [];
 
   final Map<String, int> exerciseAttemptCounts = {};
 
@@ -273,7 +245,7 @@ class _AcademyScreenState extends State<AcademyScreen> {
   // Vozes disponíveis no dispositivo.
   final List<Map<String, String>> availableVoices = [];
 
-  String selectedTeacher = 'james';
+  String selectedTeacher = 'sophia';
 
   static const String _teacherStorageKey =
       'english_music_academy_teacher_v1';
@@ -296,20 +268,20 @@ class _AcademyScreenState extends State<AcademyScreen> {
       final preferences = await SharedPreferences.getInstance();
 
       selectedTeacher =
-          preferences.getString(_teacherStorageKey) ?? 'james';
+          preferences.getString(_teacherStorageKey) ?? 'sophia';
 
       if (selectedTeacher == 'Professor') {
-        selectedTeacher = 'james';
+        selectedTeacher = 'sophia';
       }
 
       if (selectedTeacher == 'Professora') {
-        selectedTeacher = 'emma';
+        selectedTeacher = 'sophia';
       }
 
       if (!teacherProfiles.any(
         (teacher) => teacher.id == selectedTeacher,
       )) {
-        selectedTeacher = 'james';
+        selectedTeacher = 'sophia';
       }
 
       final saved = preferences.getString(_progressStorageKey);
@@ -327,6 +299,15 @@ class _AcademyScreenState extends State<AcademyScreen> {
               (decoded['guidedAnswerCount'] as num?)?.toInt() ?? 0;
           guidedCorrectCount =
               (decoded['guidedCorrectCount'] as num?)?.toInt() ?? 0;
+          final savedConversation = decoded['guidedConversationHistory'];
+          if (savedConversation is List) {
+            guidedConversationHistory = savedConversation
+                .map((item) => item.toString())
+                .where((item) => item.trim().isNotEmpty)
+                .toList()
+                .take(8)
+                .toList();
+          }
 
           final savedExerciseAttempts =
               decoded['exerciseAttemptCounts'];
@@ -444,6 +425,7 @@ class _AcademyScreenState extends State<AcademyScreen> {
         'approximateAnswers': approximateAnswers,
         'guidedAnswerCount': guidedAnswerCount,
         'guidedCorrectCount': guidedCorrectCount,
+        'guidedConversationHistory': guidedConversationHistory,
         'exerciseAttemptCounts': exerciseAttemptCounts,
         'wordErrorCounts': wordErrorCounts,
         'wordCorrectCounts': wordCorrectCounts,
@@ -545,10 +527,14 @@ class _AcademyScreenState extends State<AcademyScreen> {
         'expected': expected,
         'teacher': activeTeacher.name,
         'personality': activeTeacher.personality,
-        'level': guidedAnswerCount < 4
-            ? 'iniciante'
-            : (guidedAnswerCount < 8 ? 'intermédio' : 'avançado'),
-        'history': lastGuidedAnswer,
+        'level': hasCompletedPlacement && cefrLevelCode.isNotEmpty
+            ? cefrLevelCode
+            : 'PRE-A1/A1 — nível por determinar; adaptar pela compreensão demonstrada',
+        'cefrLevel': cefrLevelCode,
+        'cefrStrengths': cefrStrengths,
+        'cefrNeedsWork': cefrNeedsWork,
+        'cefrNextFocus': cefrNextFocus,
+        'history': guidedConversationHistory.join('\n'),
       }));
 
       var response = await request.close();
@@ -760,11 +746,11 @@ class _AcademyScreenState extends State<AcademyScreen> {
     );
   }
 
-  // VOZES DO PROFESSOR
+  // VOZ AMERICANA DA SOPHIA
 
   TeacherProfile get activeTeacher => teacherProfiles.firstWhere(
         (teacher) => teacher.id == selectedTeacher,
-        orElse: () => teacherProfiles[1],
+        orElse: () => teacherProfiles[0],
       );
 
   Future<void> initializeTts() async {
@@ -1922,6 +1908,11 @@ setState(() {
         return;
       }
       lastGuidedAnswer = answer;
+      guidedConversationHistory.add('Sophia: $currentGuidedQuestion\nAluno: $answer');
+      if (guidedConversationHistory.length > 8) {
+        guidedConversationHistory.removeAt(0);
+      }
+      await saveProgress();
     }
     final bool correct = aiResult?['correct'] is bool
         ? aiResult!['correct'] as bool
@@ -1999,26 +1990,26 @@ setState(() {
     } else if (isGuidedDialogue) {
       if (aiResult != null) {
         resultMessage = correct
-            ? 'IA Gemini ativa: resposta compreendida. A conversa vai continuar.'
-            : 'IA Gemini ativa: o professor vai explicar a correção.';
+            ? 'IA Gemini activa: a Sophia compreendeu-te. Vamos continuar a conversa!'
+            : 'A Sophia não percebeu completamente. Experimenta explicar a tua ideia de outra forma.';
 
-        if (!correct) {
-          final correctionPt =
-              (aiResult['correctionPt'] ?? '').toString().trim();
-          final articulationPt =
-              (aiResult['articulationPt'] ?? '').toString().trim();
-          final correctedEnglish =
-              (aiResult['correctedEnglish'] ?? '').toString().trim();
+        final correctionPt =
+            (aiResult['correctionPt'] ?? '').toString().trim();
+        final articulationPt =
+            (aiResult['articulationPt'] ?? '').toString().trim();
+        final correctedEnglish =
+            (aiResult['correctedEnglish'] ?? '').toString().trim();
 
-          if (correctionPt.isNotEmpty) {
-            resultMessage += '\n\nExplicação linguística: $correctionPt';
-          }
-          if (articulationPt.isNotEmpty) {
-            resultMessage += '\n\nDica de articulação: $articulationPt';
-          }
-          if (correctedEnglish.isNotEmpty) {
-            resultMessage += '\n\nFrase correcta: $correctedEnglish';
-          }
+        // A conversa avança quando a intenção é compreendida; o feedback
+        // linguístico é apresentado separadamente e nunca bloqueia o diálogo.
+        if (correctionPt.isNotEmpty) {
+          resultMessage += '\n\nPequena melhoria: $correctionPt';
+        }
+        if (articulationPt.isNotEmpty) {
+          resultMessage += '\n\nDica de articulação: $articulationPt';
+        }
+        if (correctedEnglish.isNotEmpty) {
+          resultMessage += '\n\nEm inglês natural: $correctedEnglish';
         }
       } else {
         resultMessage = 'IA indisponível: ${lastGuidedAiError ?? 'não foi possível obter resposta'}. A conversa automática não recebeu avaliação da IA.';
@@ -2081,35 +2072,33 @@ setState(() {
       } else if (mounted) {
         await speakCorrection(target, answer);
       }
-    } else if (!correct && mounted) {
-      if (isGuidedDialogue) {
-        if (aiResult != null) {
-          final correctionPt =
-              (aiResult['correctionPt'] ?? '').toString().trim();
-          final articulation =
-              (aiResult['articulationPt'] ?? '').toString().trim();
-          final corrected =
-              (aiResult['correctedEnglish'] ?? '').toString().trim();
+    } else if (isGuidedDialogue && mounted) {
+      if (aiResult != null) {
+        final correctionPt =
+            (aiResult['correctionPt'] ?? '').toString().trim();
+        final articulation =
+            (aiResult['articulationPt'] ?? '').toString().trim();
+        final corrected =
+            (aiResult['correctedEnglish'] ?? '').toString().trim();
 
-          if (correctionPt.isNotEmpty ||
-              articulation.isNotEmpty ||
-              corrected.isNotEmpty) {
-            await speakGuidedCorrection(
-              correctionPt,
-              articulation,
-              corrected,
-            );
-          }
-        } else {
+        if (correctionPt.isNotEmpty ||
+            articulation.isNotEmpty ||
+            corrected.isNotEmpty) {
           await speakGuidedCorrection(
-            'Não consegui contactar o professor de inteligência artificial. Verifica a ligação e tenta novamente.',
-            '',
-            'Please try again.',
+            correctionPt,
+            articulation,
+            corrected,
           );
         }
-      } else {
-        await speakCorrection(target, answer);
+      } else if (!correct) {
+        await speakGuidedCorrection(
+          'Não consegui contactar o professor de inteligência artificial. Verifica a ligação e tenta novamente.',
+          '',
+          'Please try again.',
+        );
       }
+    } else if (!correct && mounted) {
+      await speakCorrection(target, answer);
     } else if (correct && mounted && !isGuidedDialogue) {
       if (firstTryCorrect) {
         await speakFirstTryCongratulations();
@@ -2127,7 +2116,7 @@ setState(() {
     processingFinal = false;
   }
 
-  // O professor adapta o tema e a dificuldade ao desempenho nesta conversa.
+  // A Sophia adapta o tema e a dificuldade ao desempenho nesta conversa.
 
   Future<void> continueDialogue(
     String previousTarget,
@@ -2287,8 +2276,6 @@ setState(() {
           onStartAutomatic: startAutomaticDialogue,
           onStop: stopDialogue,
           data: dialogueData,
-          selectedTeacher: selectedTeacher,
-          onTeacherChanged: changeTeacher,
         ),
       ),
     );
@@ -3634,8 +3621,6 @@ class DialogueScreen extends StatelessWidget {
   final Future<void> Function() onStop;
 
   final ValueListenable<DialogueData> data;
-  final String selectedTeacher;
-  final ValueChanged<String> onTeacherChanged;
 
   const DialogueScreen({
     super.key,
@@ -3646,22 +3631,17 @@ class DialogueScreen extends StatelessWidget {
     required this.onStartAutomatic,
     required this.onStop,
     required this.data,
-    required this.selectedTeacher,
-    required this.onTeacherChanged,
   });
 
   @override
   Widget build(BuildContext context) {
-    // Estado local: a rota aberta por Navigator.push não é reconstruída
-    // quando o ecrã anterior altera o professor.
-    String currentSelectedTeacher = selectedTeacher;
     return StatefulBuilder(
       builder: (context, setLocalState) => Scaffold(
       backgroundColor: ink,
       appBar: AppBar(
         backgroundColor: ink,
         foregroundColor: Colors.white,
-        title: const Text('Conversação guiada'),
+        title: const Text('Conversa com a Sophia'),
       ),
       body: ValueListenableBuilder<DialogueData>(
         valueListenable: data,
@@ -3672,161 +3652,43 @@ class DialogueScreen extends StatelessWidget {
               Card(
                 color: panel,
                 child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
+                  padding: const EdgeInsets.all(18),
+                  child: Row(
                     children: [
-                      const Text(
-                        'ESCOLHE O TEU PROFESSOR',
-                        style: TextStyle(
-                          color: mint,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 1.2,
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      TweenAnimationBuilder<double>(
-                        key: ValueKey(currentSelectedTeacher),
-                        tween: Tween(begin: 0.75, end: 1.0),
-                        duration: const Duration(milliseconds: 550),
-                        curve: Curves.elasticOut,
-                        builder: (context, scale, child) =>
-                            Transform.scale(
-                          scale: scale,
-                          child: child,
-                        ),
-                        child: CircleAvatar(
-                          radius: 39,
-                          backgroundColor: violet.withOpacity(0.20),
-                          child: Text(
-                            teacherProfiles
-                                .firstWhere(
-                                  (t) => t.id == currentSelectedTeacher,
-                                  orElse: () => teacherProfiles[1],
-                                )
-                                .emoji,
-                            style: const TextStyle(fontSize: 39),
+                      SizedBox(
+                        width: 112,
+                        height: 184,
+                        child: TweenAnimationBuilder<double>(
+                          tween: Tween(begin: 0.94, end: 1.0),
+                          duration: const Duration(milliseconds: 700),
+                          curve: Curves.easeOutBack,
+                          builder: (context, scale, child) => Transform.scale(
+                            scale: scale,
+                            alignment: Alignment.bottomCenter,
+                            child: child,
+                          ),
+                          child: Image.asset(
+                            'assets/images/sophia.png',
+                            fit: BoxFit.contain,
+                            alignment: Alignment.bottomCenter,
+                            errorBuilder: (context, error, stackTrace) =>
+                                const Center(
+                              child: Icon(Icons.person, color: violet, size: 72),
+                            ),
                           ),
                         ),
                       ),
-                      const SizedBox(height: 8),
-                      Text(
-                        teacherProfiles
-                            .firstWhere(
-                              (t) => t.id == currentSelectedTeacher,
-                              orElse: () => teacherProfiles[1],
-                            )
-                            .name,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 20,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      Text(
-                        teacherProfiles
-                            .firstWhere(
-                              (t) => t.id == currentSelectedTeacher,
-                              orElse: () => teacherProfiles[1],
-                            )
-                            .role,
-                        style: const TextStyle(
-                          color: mint,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        teacherProfiles
-                            .firstWhere(
-                              (t) => t.id == currentSelectedTeacher,
-                              orElse: () => teacherProfiles[1],
-                            )
-                            .description,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          color: Colors.white70,
-                          fontSize: 12,
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      GridView.builder(
-                        shrinkWrap: true,
-                        physics:
-                            const NeverScrollableScrollPhysics(),
-                        itemCount: teacherProfiles.length,
-                        gridDelegate:
-                            const SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: 2,
-                          childAspectRatio: 2.5,
-                          crossAxisSpacing: 8,
-                          mainAxisSpacing: 8,
-                        ),
-                        itemBuilder: (context, index) {
-                          final teacher = teacherProfiles[index];
-                          final selected =
-                              currentSelectedTeacher == teacher.id;
-
-                          return InkWell(
-                            borderRadius: BorderRadius.circular(12),
-                            onTap: () {
-                              setLocalState(() => currentSelectedTeacher = teacher.id);
-                              onTeacherChanged(teacher.id);
-                            },
-                            child: Container(
-                              decoration: BoxDecoration(
-                                color: selected
-                                    ? violet.withOpacity(0.24)
-                                    : Colors.white.withOpacity(0.04),
-                                borderRadius:
-                                    BorderRadius.circular(12),
-                                border: Border.all(
-                                  color: selected
-                                      ? violet
-                                      : Colors.white24,
-                                  width: selected ? 2 : 1,
-                                ),
-                              ),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 6,
-                              ),
-                              child: Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.center,
-                                children: [
-                                  Text(
-                                    teacher.emoji,
-                                    style: const TextStyle(
-                                      fontSize: 20,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Flexible(
-                                    child: Text(
-                                      teacher.name,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        color: Colors.white,
-                                        fontWeight: selected
-                                            ? FontWeight.bold
-                                            : FontWeight.normal,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                      const SizedBox(height: 8),
-                      const Text(
-                        'A tua escolha fica guardada para as próximas sessões.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: Colors.white60,
-                          fontSize: 12,
+                      const SizedBox(width: 14),
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('SOPHIA', style: TextStyle(color: mint, fontWeight: FontWeight.bold, letterSpacing: 1.4)),
+                            SizedBox(height: 5),
+                            Text('A tua professora de inglês americano', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w600)),
+                            SizedBox(height: 5),
+                            Text('Conversas reais, boa disposição e progresso ao teu ritmo. Podes falar livremente — não precisas de decorar respostas.', style: TextStyle(color: Colors.white70, fontSize: 12, height: 1.4)),
+                          ],
                         ),
                       ),
                     ],
@@ -3841,7 +3703,7 @@ class DialogueScreen extends StatelessWidget {
               ),
               const SizedBox(height: 18),
               const Text(
-                'VAMOS CONVERSAR!',
+                'CONVERSA COM A SOPHIA',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: mint,
@@ -3858,13 +3720,7 @@ class DialogueScreen extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        teacherProfiles
-                            .firstWhere(
-                              (t) => t.id == currentSelectedTeacher,
-                              orElse: () => teacherProfiles[1],
-                            )
-                            .name
-                            .toUpperCase(),
+                        'SOPHIA',
                         style: const TextStyle(color: violet),
                       ),
                       const SizedBox(height: 12),
@@ -3909,7 +3765,7 @@ class DialogueScreen extends StatelessWidget {
                       ),
                       const SizedBox(height: 10),
                       const Text(
-                        'FALA COM O PROFESSOR',
+                        'FALA COM A SOPHIA',
                         style: TextStyle(
                           color: Colors.white,
                           fontSize: 18,
@@ -3922,7 +3778,7 @@ class DialogueScreen extends StatelessWidget {
                       const SizedBox(height: 12),
                       Text(
                         dialogue.recognized.isEmpty
-                            ? 'A tua resposta falada será reconhecida aqui.'
+                            ? 'A tua resposta será reconhecida aqui. Fala naturalmente com a Sophia.'
                             : dialogue.recognized,
                         style: const TextStyle(
                           color: Colors.white,
@@ -4003,7 +3859,7 @@ class DialogueScreen extends StatelessWidget {
                       ),
                       SizedBox(height: 8),
                       Text(
-                        'Mantém o botão pressionado enquanto falas. '
+                        'Mantém o botão pressionado enquanto falas com a Sophia. '
                         'Podes fazer pequenas pausas sem terminar '
                         'a resposta. Quando soltares o botão, o '
                         'microfone para e o professor avalia a tua '
