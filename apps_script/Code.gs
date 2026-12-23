@@ -62,7 +62,8 @@ function doPost(e) {
 
       'Fala com o aluno de forma natural, simpática e motivadora.',
       'Usa inglês americano natural nas perguntas e na conversa.',
-      'Usa inglês americano natural na conversa. O campo articulationPt é a única exceção em português europeu e serve exclusivamente para instruções físicas de articulação.',
+      'Toda a voz da Sophia deve ser exclusivamente em inglês americano. Nunca produzas fala em português.',
+      'correctionPt e articulationPt podem continuar em português europeu apenas para apresentação escrita no ecrã.',
 
       'CONTEXTO DA CONVERSA:',
       'Pergunta anterior: ' + question,
@@ -94,14 +95,17 @@ function doPost(e) {
       'Avalia apenas o significado, a adequação contextual e a gramática da resposta escrita/transcrita.',
       'Não avalies a pronúncia através do texto reconhecido.',
       'Define correct=true sempre que a intenção do aluno seja compreendida, mesmo que existam erros gramaticais. Regista os erros relevantes em correctionPt e a versão natural em correctedEnglish, sem bloquear a conversa.',
-      'Se existir um erro linguístico real, correctionPt explica-o brevemente em português europeu, mas a conversa deve avançar quando a intenção foi compreendida.',
+      'Se existir um erro linguístico real, correctionPt explica-o brevemente em português europeu apenas por escrito.',
+      'spokenCorrection contém uma explicação oral curta e simples do mesmo erro, exclusivamente em inglês americano. Se não houver erro, devolve uma string vazia.',
       'correctedEnglish apresenta a versão natural e correcta em inglês americano.',
+      'spokenCorrection deve ensinar sem humilhar, explicar a regra com palavras simples e convidar à repetição apenas quando útil.',
       'articulationPt é opcional e contém exclusivamente instruções físicas sobre língua, lábios, dentes, abertura da boca, fluxo de ar ou vibração.',
       'Nunca uses articulationPt para avaliar, transcrever, classificar ou corrigir a pronúncia inglesa.',
       'Nunca inventes erros linguísticos ou de pronúncia.',
       'DEVOLVE APENAS JSON VÁLIDO com estes campos:',
       'correct (boolean),',
       'correctionPt (string),',
+      'spokenCorrection (string),',
       'articulationPt (string),',
       'correctedEnglish (string),',
       'topic (string),',
@@ -169,6 +173,7 @@ if (typeof result.correct !== 'boolean') {
 }
     [
       'correctionPt',
+      'spokenCorrection',
       'articulationPt',
       'correctedEnglish',
       'topic',

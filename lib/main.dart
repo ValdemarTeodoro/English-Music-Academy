@@ -909,74 +909,20 @@ class _AcademyScreenState extends State<AcademyScreen> {
     return null;
   }
 
-  // A voz portuguesa é escolhida pela qualidade e pelo idioma, não pelo
-  // género do professor. Assim, todos os professores usam a melhor voz
-  // pt-PT instalada, sem cair acidentalmente numa voz de outro português.
-  Map<String, String>? _portugueseVoice() {
-    final candidates = availableVoices.where((voice) {
-      final locale = (voice['locale'] ?? '')
-          .toLowerCase()
-          .replaceAll('_', '-');
-      return locale == 'pt-pt' || locale.startsWith('pt-pt-');
-    }).toList();
-
-    if (candidates.isEmpty) {
-      debugPrint('Não foi encontrada uma voz portuguesa pt-PT instalada.');
-      return null;
-    }
-
-    int numberOf(Map<String, String> voice, String key, int fallback) =>
-        int.tryParse(voice[key] ?? '') ?? fallback;
-
-    // O Android usa normalmente quality=400 para vozes de alta qualidade.
-    // Primeiro privilegiamos qualidade, depois menor latência e idioma exato.
-    candidates.sort((a, b) {
-      final quality = numberOf(b, 'quality', 0)
-          .compareTo(numberOf(a, 'quality', 0));
-      if (quality != 0) return quality;
-
-      final exactA = (a['locale'] ?? '')
-              .toLowerCase()
-              .replaceAll('_', '-') ==
-          'pt-pt';
-      final exactB = (b['locale'] ?? '')
-              .toLowerCase()
-              .replaceAll('_', '-') ==
-          'pt-pt';
-      if (exactA != exactB) return exactA ? -1 : 1;
-
-      return numberOf(a, 'latency', 999)
-          .compareTo(numberOf(b, 'latency', 999));
-    });
-
-    final selected = candidates.first;
-    debugPrint(
-      'Voz portuguesa selecionada: ${selected['name']} '
-      '(${selected['locale']}), qualidade ${selected['quality'] ?? 'n/d'}',
-    );
-    return selected;
-  }
-
+  // Toda a saída de voz da aplicação utiliza inglês americano.
   Future<void> _speakWithTeacher(
     String text,
     String locale, {
     double rate = 0.43,
     double? pitch,
   }) async {
-    final isPortuguese = locale.toLowerCase().startsWith('pt-');
-    await tts.setLanguage(locale);
-
-    final voice = isPortuguese ? _portugueseVoice() : _voiceFor(locale);
-
+    await tts.setLanguage('en-US');
+    final voice = _voiceFor('en-US');
     if (voice != null) {
       await tts.setVoice(voice);
     }
-
-    // Em português mantemos uma entoação neutra: alterar demasiado o pitch
-    // faz a voz soar artificial. A velocidade também fica mais próxima
-    // de uma conversa normal, em vez de uma leitura lenta.
-    await tts.setSpeechRate(isPortuguese ? 0.49 : rate);
-    await tts.setPitch(isPortuguese ? 1.0 : (pitch ?? activeTeacher.pitch));
+    await tts.setSpeechRate(rate);
+    await tts.setPitch(pitch ?? activeTeacher.pitch);
     await tts.speak(text);
   }
 
@@ -1006,12 +952,10 @@ class _AcademyScreenState extends State<AcademyScreen> {
     }
   }
 
-  // Português: apenas instruções físicas de articulação.
-  // Inglês: demonstração na voz americana.
-
+  // A Sophia fala exclusivamente inglês americano. O apoio em português
+  // continua disponível no texto do ecrã, mas nunca é enviado para TTS.
   Future<void> speakGuidedCorrection(
-    String correctionPt,
-    String articulationPt,
+    String spokenCorrection,
     String correctedEnglish,
   ) async {
     if (!ttsReady) return;
@@ -1019,21 +963,12 @@ class _AcademyScreenState extends State<AcademyScreen> {
       await speech.stop();
       await tts.stop();
 
-      if (correctionPt.trim().isNotEmpty) {
+      if (spokenCorrection.trim().isNotEmpty) {
         await _speakWithTeacher(
-          correctionPt.trim(),
-          'pt-PT',
-          rate: 0.46,
-          pitch: activeTeacher.female ? 1.14 : 1.02,
-        );
-      }
-
-      if (articulationPt.trim().isNotEmpty) {
-        await _speakWithTeacher(
-          articulationPt.trim(),
-          'pt-PT',
-          rate: 0.46,
-          pitch: activeTeacher.female ? 1.14 : 1.02,
+          spokenCorrection.trim(),
+          'en-US',
+          rate: 0.43,
+          pitch: activeTeacher.pitch,
         );
       }
 
@@ -1041,7 +976,7 @@ class _AcademyScreenState extends State<AcademyScreen> {
         await _speakWithTeacher(
           correctedEnglish.trim(),
           'en-US',
-          rate: 0.36,
+          rate: 0.38,
           pitch: activeTeacher.pitch,
         );
       }
@@ -1060,8 +995,8 @@ class _AcademyScreenState extends State<AcademyScreen> {
       await tts.stop();
 
       await _speakWithTeacher(
-        'Mantém a língua relaxada, ajusta a posição dos lábios e controla o fluxo de ar. Ouve a demonstração e tenta novamente.',
-        'pt-PT',
+        'Relax your tongue, adjust your lips, and control your airflow. Listen to the example and try again.',
+        'en-US',
         rate: 0.46,
         pitch: activeTeacher.female ? 1.14 : 1.02,
       );
@@ -1087,8 +1022,8 @@ class _AcademyScreenState extends State<AcademyScreen> {
       await tts.stop();
 
       await _speakWithTeacher(
-        'Fantástico! Muito bem! Acertaste à primeira! Parabéns!',
-        'pt-PT',
+        'Fantastic! Great job! You got it on your first try. Congratulations!',
+        'en-US',
         rate: 0.46,
         pitch: activeTeacher.female ? 1.18 : 1.04,
       );
@@ -1107,8 +1042,8 @@ class _AcademyScreenState extends State<AcademyScreen> {
       await tts.stop();
 
       await _speakWithTeacher(
-        'Muito bem! Conseguiste! Excelente trabalho!',
-        'pt-PT',
+        'Well done! You did it! Excellent work!',
+        'en-US',
         rate: 0.46,
         pitch: activeTeacher.female ? 1.18 : 1.04,
       );
@@ -1129,8 +1064,8 @@ class _AcademyScreenState extends State<AcademyScreen> {
       await tts.stop();
 
       await _speakWithTeacher(
-        'Muito bem!',
-        'pt-PT',
+        'Great job!',
+        'en-US',
         rate: 0.47,
         pitch: activeTeacher.female ? 1.20 : 1.06,
       );
@@ -1149,8 +1084,8 @@ class _AcademyScreenState extends State<AcademyScreen> {
       await tts.stop();
 
       await _speakWithTeacher(
-        'Fantástico! Excelente! Conseguiste cinco acertos! Dominaste esta palavra!',
-        'pt-PT',
+        'Fantastic! Five correct attempts! You have mastered this word!',
+        'en-US',
         rate: 0.46,
         pitch: activeTeacher.female ? 1.20 : 1.06,
       );
@@ -1900,8 +1835,7 @@ setState(() {
           listening: false,
         );
         await speakGuidedCorrection(
-          'Não consegui contactar o professor de inteligência artificial. A pergunta mantém-se. Tenta novamente.',
-          '',
+          'I could not reach my teaching service. The question is still here. Please try again.',
           'Please try again.',
         );
         processingFinal = false;
@@ -2081,19 +2015,15 @@ setState(() {
         final corrected =
             (aiResult['correctedEnglish'] ?? '').toString().trim();
 
-        if (correctionPt.isNotEmpty ||
-            articulation.isNotEmpty ||
-            corrected.isNotEmpty) {
-          await speakGuidedCorrection(
-            correctionPt,
-            articulation,
-            corrected,
-          );
+        final spokenCorrection =
+            (aiResult['spokenCorrection'] ?? '').toString().trim();
+
+        if (spokenCorrection.isNotEmpty || corrected.isNotEmpty) {
+          await speakGuidedCorrection(spokenCorrection, corrected);
         }
       } else if (!correct) {
         await speakGuidedCorrection(
-          'Não consegui contactar o professor de inteligência artificial. Verifica a ligação e tenta novamente.',
-          '',
+          'I could not reach my teaching service. Please check your connection and try again.',
           'Please try again.',
         );
       }
