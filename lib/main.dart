@@ -210,6 +210,7 @@ class _AcademyScreenState extends State<AcademyScreen> {
 
   String manualHoldTarget = '';
   String recognizedText = '';
+  String manualHoldFinalText = '';
   String speechMessage = 'Prepara-te para falar em inglês!';
 
   String lastTarget = '';
@@ -1590,6 +1591,7 @@ setState(() {
     manualHoldTarget = target;
     manualHoldIsTraining = isTraining;
     manualHoldIsGuidedDialogue = isGuidedDialogue;
+    manualHoldFinalText = '';
     processingFinal = false;
 
     if (mounted) {
@@ -1619,11 +1621,16 @@ setState(() {
         onResult: (result) {
           if (!mounted) return;
 
-          setState(() {
-            recognizedText = result.recognizedWords;
-          });
-
-          updateDialogue(recognized: recognizedText);
+          final words = result.recognizedWords.trim();
+          if (words.isNotEmpty) {
+            if (result.finalResult) {
+              manualHoldFinalText = words;
+            }
+            setState(() {
+              recognizedText = words;
+            });
+            updateDialogue(recognized: recognizedText);
+          }
         },
       );
     } catch (e) {
@@ -1670,7 +1677,11 @@ setState(() {
 
     if (!mounted) return;
 
-    final answer = recognizedText;
+    // O Android pode entregar o resultado final alguns instantes depois
+    // de speech.stop(); conserva-se o último resultado final não vazio.
+    final answer = manualHoldFinalText.isNotEmpty
+        ? manualHoldFinalText
+        : recognizedText.trim();
 
     setState(() {
       listening = false;
@@ -3722,46 +3733,38 @@ class DialogueScreen extends StatelessWidget {
                       ),
                       const SizedBox(height: 20),
                       GestureDetector(
-                        onTapDown: (_) {
-                          onHoldStart('');
-                        },
-                        onTapUp: (_) {
-                          onHoldEnd();
-                        },
-                        onTapCancel: () {
-                          onHoldEnd();
-                        },
+                        onTapDown: (_) => onHoldStart(''),
+                        onTapUp: (_) => onHoldEnd(),
+                        onTapCancel: onHoldEnd,
                         child: Container(
                           width: double.infinity,
                           padding: const EdgeInsets.symmetric(
-                            vertical: 17,
+                            vertical: 24,
+                            horizontal: 16,
                           ),
                           decoration: BoxDecoration(
-                            color: dialogue.listening
-                                ? Colors.redAccent
-                                : violet,
-                            borderRadius:
-                                BorderRadius.circular(14),
+                            color: dialogue.listening ? violet : panel,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: violet),
                           ),
-                          child: Row(
-                            mainAxisAlignment:
-                                MainAxisAlignment.center,
+                          child: Column(
                             children: [
-                              const Icon(
-                                Icons.mic,
+                              Icon(
+                                dialogue.listening
+                                    ? Icons.mic
+                                    : Icons.mic_none,
                                 color: Colors.white,
+                                size: 38,
                               ),
-                              const SizedBox(width: 10),
-                              Flexible(
-                                child: Text(
-                                  dialogue.listening
-                                      ? 'A OUVIR... SOLTA PARA TERMINAR'
-                                      : 'MANTER PRESSIONADO PARA FALAR',
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.bold,
-                                  ),
+                              const SizedBox(height: 8),
+                              Text(
+                                dialogue.listening
+                                    ? 'A GRAVAR — MANTÉM PREMIDO'
+                                    : 'MANTER PREMIDO PARA FALAR',
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.bold,
                                 ),
                               ),
                             ],
